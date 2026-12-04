@@ -4,21 +4,48 @@ use WP_CLI\Tests\TestCase;
 
 class BlockTest extends TestCase {
 
+	/**
+	 * @var string
+	 */
 	protected static $test_config_path;
+	/**
+	 * @var WPConfigTransformer
+	 */
 	protected static $config_transformer;
-	protected static $raw_data    = array();
+	/**
+	 * @var array<int, string>
+	 */
+	protected static $raw_data = array();
+	/**
+	 * @var array<int, string>
+	 */
 	protected static $string_data = array();
-	protected static $block_data  = array();
+	/**
+	 * @var array<string, array<int, string>>
+	 */
+	protected static $block_data = array();
 
-	public static function set_up_before_class() {
-		self::$raw_data    = explode( PHP_EOL, file_get_contents( __DIR__ . '/fixtures/raw-data.txt' ) );
-		self::$string_data = explode( PHP_EOL, file_get_contents( __DIR__ . '/fixtures/string-data.txt' ) );
+	/**
+	 * Returns the contents of a fixture file.
+	 *
+	 * @param string $file Fixture file name, relative to the fixtures directory.
+	 * @return string
+	 */
+	private static function get_fixture_contents( $file ) {
+		$contents = file_get_contents( __DIR__ . '/fixtures/' . $file );
+		self::assertIsString( $contents, "Could not read fixture file {$file}." );
+		return $contents;
+	}
+
+	public static function set_up_before_class(): void {
+		self::$raw_data    = explode( PHP_EOL, self::get_fixture_contents( 'raw-data.txt' ) );
+		self::$string_data = explode( PHP_EOL, self::get_fixture_contents( 'string-data.txt' ) );
 
 		if ( version_compare( PHP_VERSION, '7.0', '>=' ) ) {
-			self::$raw_data = array_merge( self::$raw_data, explode( PHP_EOL, file_get_contents( __DIR__ . '/fixtures/raw-data-extra.txt' ) ) );
+			self::$raw_data = array_merge( self::$raw_data, explode( PHP_EOL, self::get_fixture_contents( 'raw-data-extra.txt' ) ) );
 		}
 
-		$block_data = explode( PHP_EOL . '---' . PHP_EOL, file_get_contents( __DIR__ . '/fixtures/block-data.txt' ) );
+		$block_data = explode( PHP_EOL . '---' . PHP_EOL, self::get_fixture_contents( 'block-data.txt' ) );
 
 		self::$block_data['constant'] = array_values(
 			array_filter(
@@ -30,7 +57,7 @@ class BlockTest extends TestCase {
 		);
 
 		// Trailing commas were introduced in PHP 7.3, see https://wiki.php.net/rfc/trailing-comma-function-calls.
-		if ( PHP_VERSION_ID > 70200 ) {
+		if ( PHP_VERSION_ID >= 70300 ) {
 			self::$block_data['constant'] += self::getConstantsWithTrailingComma();
 		}
 
@@ -68,6 +95,9 @@ class BlockTest extends TestCase {
 		self::$config_transformer = new WPConfigTransformer( self::$test_config_path );
 	}
 
+	/**
+	 * @return array<int, string>
+	 */
 	private static function getConstantsWithTrailingComma() {
 		// Note: Heredoc/nowdoc with an indented closing marker is not supported in PHP 7.2 or earlier.
 		$multiline = <<<'MULTILIE'
@@ -85,11 +115,11 @@ MULTILIE;
 		];
 	}
 
-	public static function tear_down_after_class() {
+	public static function tear_down_after_class(): void {
 		unlink( self::$test_config_path );
 	}
 
-	public function testBlockRawConstants() {
+	public function testBlockRawConstants(): void {
 		foreach ( self::$block_data['constant'] as $b => $block ) {
 			foreach ( self::$raw_data as $d => $data ) {
 				$name = "TEST_CONST_BLOCK_{$b}_RAW_{$d}";
@@ -99,7 +129,7 @@ MULTILIE;
 		}
 	}
 
-	public function testBlockStringConstants() {
+	public function testBlockStringConstants(): void {
 		foreach ( self::$block_data['constant'] as $b => $block ) {
 			foreach ( self::$string_data as $d => $data ) {
 				$name = "TEST_CONST_BLOCK_{$b}_STRING_{$d}";
@@ -109,7 +139,7 @@ MULTILIE;
 		}
 	}
 
-	public function testBlockRawVariables() {
+	public function testBlockRawVariables(): void {
 		foreach ( self::$block_data['variable'] as $b => $block ) {
 			foreach ( self::$raw_data as $d => $data ) {
 				$name = "test_var_block_{$b}_raw_{$d}";
@@ -119,7 +149,7 @@ MULTILIE;
 		}
 	}
 
-	public function testBlockStringVariables() {
+	public function testBlockStringVariables(): void {
 		foreach ( self::$block_data['variable'] as $b => $block ) {
 			foreach ( self::$string_data as $d => $data ) {
 				$name = "test_var_block_{$b}_string_{$d}";
@@ -129,7 +159,7 @@ MULTILIE;
 		}
 	}
 
-	public function testConfigValues() {
+	public function testConfigValues(): void {
 		require_once self::$test_config_path;
 
 		// Constants

@@ -16,13 +16,16 @@ class AnchorPlacementTest extends TestCase {
 	 */
 	const ANCHOR_LINE = "/* That's all, stop editing! Happy publishing. */";
 
+	/**
+	 * @var string
+	 */
 	protected static $test_config_path;
 
-	public static function set_up_before_class() {
+	public static function set_up_before_class(): void {
 		self::$test_config_path = __DIR__ . '/wp-config-test-anchor-placement.php';
 	}
 
-	public static function tear_down_after_class() {
+	public static function tear_down_after_class(): void {
 		if ( file_exists( self::$test_config_path ) ) {
 			unlink( self::$test_config_path );
 		}
@@ -50,7 +53,7 @@ class AnchorPlacementTest extends TestCase {
 		return "<?php\ndefine( 'TEST_ANCHOR_DB', 'test_db' );\n\n" . self::ANCHOR_LINE . "\n";
 	}
 
-	public function testAfterPlacementWithDefaultAnchor() {
+	public function testAfterPlacementWithDefaultAnchor(): void {
 		$transformer = $this->get_transformer( $this->get_config_src() );
 
 		$this->assertTrue( $transformer->add( 'constant', 'TEST_CONST_AFTER', 'foo', array( 'placement' => 'after' ) ) );
@@ -61,7 +64,7 @@ class AnchorPlacementTest extends TestCase {
 		);
 	}
 
-	public function testAfterPlacementWithFullLineAnchor() {
+	public function testAfterPlacementWithFullLineAnchor(): void {
 		$transformer = $this->get_transformer( $this->get_config_src() );
 
 		$this->assertTrue(
@@ -82,7 +85,7 @@ class AnchorPlacementTest extends TestCase {
 		);
 	}
 
-	public function testAfterPlacementWithSeparator() {
+	public function testAfterPlacementWithSeparator(): void {
 		$transformer = $this->get_transformer( $this->get_config_src() );
 
 		$this->assertTrue(
@@ -103,7 +106,7 @@ class AnchorPlacementTest extends TestCase {
 		);
 	}
 
-	public function testAfterPlacementWithAnchorEndingInNewline() {
+	public function testAfterPlacementWithAnchorEndingInNewline(): void {
 		$transformer = $this->get_transformer(
 			"<?php\ndefine( 'TEST_ANCHOR_DB', 'test_db' );\n" . self::ANCHOR_LINE . "\ndefine( 'TEST_ANCHOR_NEXT', 'next' );\n"
 		);
@@ -126,7 +129,7 @@ class AnchorPlacementTest extends TestCase {
 		);
 	}
 
-	public function testAfterPlacementWithoutTrailingNewline() {
+	public function testAfterPlacementWithoutTrailingNewline(): void {
 		$transformer = $this->get_transformer( "<?php\ndefine( 'TEST_ANCHOR_DB', 'test_db' );\n" . self::ANCHOR_LINE );
 
 		$this->assertTrue( $transformer->add( 'constant', 'TEST_CONST_AFTER_EOF', 'foo', array( 'placement' => 'after' ) ) );
@@ -137,7 +140,7 @@ class AnchorPlacementTest extends TestCase {
 		);
 	}
 
-	public function testAfterPlacementDoesNotCommentOutTheConfig() {
+	public function testAfterPlacementDoesNotCommentOutTheConfig(): void {
 		$transformer = $this->get_transformer( $this->get_config_src() );
 
 		$transformer->add( 'constant', 'TEST_CONST_AFTER_LIVE', 'foo', array( 'placement' => 'after' ) );
@@ -155,7 +158,7 @@ class AnchorPlacementTest extends TestCase {
 		$this->assertTrue( $transformer->exists( 'constant', 'TEST_CONST_AFTER_LIVE' ) );
 	}
 
-	public function testBeforePlacementIsUnaffected() {
+	public function testBeforePlacementIsUnaffected(): void {
 		$transformer = $this->get_transformer( $this->get_config_src() );
 
 		$this->assertTrue( $transformer->add( 'constant', 'TEST_CONST_BEFORE', 'foo' ) );

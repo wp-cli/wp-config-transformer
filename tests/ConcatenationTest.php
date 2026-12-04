@@ -5,19 +5,28 @@ use PHPUnit\Framework\Attributes\DataProvider;
 
 class ConcatenationTest extends TestCase {
 
+	/**
+	 * @var string
+	 */
 	protected static $config_path;
+	/**
+	 * @var WPConfigTransformer
+	 */
 	protected static $config_transformer;
 
-	public static function set_up_before_class() {
+	public static function set_up_before_class(): void {
 		self::$config_path = __DIR__ . '/wp-config-test-concat.php';
 		copy( __DIR__ . '/fixtures/wp-config-concat.php', self::$config_path );
 		self::$config_transformer = new WPConfigTransformer( self::$config_path );
 	}
 
-	public static function tear_down_after_class() {
+	public static function tear_down_after_class(): void {
 		unlink( self::$config_path );
 	}
 
+	/**
+	 * @return array<string, array{string, string}>
+	 */
 	public static function existsProvider() {
 		return array(
 			'concatenation variable itself'           => array( 'variable', 'do_redirect' ),
@@ -37,11 +46,14 @@ class ConcatenationTest extends TestCase {
 	 * @dataProvider existsProvider
 	 */
 	#[DataProvider( 'existsProvider' )] // phpcs:ignore PHPCompatibility.Attributes.NewAttributes.PHPUnitAttributeFound
-	public function testExists( $type, $name ) {
+	public function testExists( $type, $name ): void {
 		$label = ( 'variable' === $type ) ? "\${$name}" : $name;
 		$this->assertTrue( self::$config_transformer->exists( $type, $name ), "{$label} should be found" );
 	}
 
+	/**
+	 * @return array<string, array{string, string, string}>
+	 */
 	public static function getValueProvider() {
 		return array(
 			'concatenation expression'     => array( 'variable', 'do_redirect', "'https://example.com' . \$_SERVER['REQUEST_URI']" ),
@@ -58,14 +70,16 @@ class ConcatenationTest extends TestCase {
 	 * @dataProvider getValueProvider
 	 */
 	#[DataProvider( 'getValueProvider' )] // phpcs:ignore PHPCompatibility.Attributes.NewAttributes.PHPUnitAttributeFound
-	public function testGetValue( $type, $name, $expected ) {
+	public function testGetValue( $type, $name, $expected ): void {
 		// Normalize line endings — get_value() does not normalize, so on
 		// Windows the returned value will contain \r\n from the fixture file.
-		$actual = str_replace( "\r\n", "\n", self::$config_transformer->get_value( $type, $name ) );
+		$value = self::$config_transformer->get_value( $type, $name );
+		$this->assertNotNull( $value );
+		$actual = str_replace( "\r\n", "\n", $value );
 		$this->assertSame( $expected, $actual );
 	}
 
-	public function testUpdateMultilineEntry() {
+	public function testUpdateMultilineEntry(): void {
 		self::$config_transformer->update( 'constant', 'CUSTOM_CSS', 'replaced' );
 		$this->assertSame( "'replaced'", self::$config_transformer->get_value( 'constant', 'CUSTOM_CSS' ) );
 		$this->assertTrue( self::$config_transformer->exists( 'variable', 'after_multiline' ), '$after_multiline should still exist after update' );

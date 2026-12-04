@@ -5,17 +5,41 @@ use WP_CLI\Tests\TestCase;
 
 class AddRemoveTest extends TestCase {
 
+	/**
+	 * @var string
+	 */
 	protected static $test_config_path;
+	/**
+	 * @var WPConfigTransformer
+	 */
 	protected static $config_transformer;
-	protected static $raw_data    = array();
+	/**
+	 * @var array<int, string>
+	 */
+	protected static $raw_data = array();
+	/**
+	 * @var array<int, string>
+	 */
 	protected static $string_data = array();
 
-	public static function set_up_before_class() {
-		self::$raw_data    = explode( PHP_EOL, file_get_contents( __DIR__ . '/fixtures/raw-data.txt' ) );
-		self::$string_data = explode( PHP_EOL, file_get_contents( __DIR__ . '/fixtures/string-data.txt' ) );
+	/**
+	 * Returns the contents of a fixture file.
+	 *
+	 * @param string $file Fixture file name, relative to the fixtures directory.
+	 * @return string
+	 */
+	private static function get_fixture_contents( $file ) {
+		$contents = file_get_contents( __DIR__ . '/fixtures/' . $file );
+		self::assertIsString( $contents, "Could not read fixture file {$file}." );
+		return $contents;
+	}
+
+	public static function set_up_before_class(): void {
+		self::$raw_data    = explode( PHP_EOL, self::get_fixture_contents( 'raw-data.txt' ) );
+		self::$string_data = explode( PHP_EOL, self::get_fixture_contents( 'string-data.txt' ) );
 
 		if ( version_compare( PHP_VERSION, '7.0', '>=' ) ) {
-			self::$raw_data = array_merge( self::$raw_data, explode( PHP_EOL, file_get_contents( __DIR__ . '/fixtures/raw-data-extra.txt' ) ) );
+			self::$raw_data = array_merge( self::$raw_data, explode( PHP_EOL, self::get_fixture_contents( 'raw-data-extra.txt' ) ) );
 		}
 
 		self::$test_config_path = __DIR__ . '/wp-config-test-add.php';
@@ -23,11 +47,11 @@ class AddRemoveTest extends TestCase {
 		self::$config_transformer = new WPConfigTransformer( self::$test_config_path );
 	}
 
-	public static function tear_down_after_class() {
+	public static function tear_down_after_class(): void {
 		unlink( self::$test_config_path );
 	}
 
-	public function testAddRawConstants() {
+	public function testAddRawConstants(): void {
 		foreach ( self::$raw_data as $d => $data ) {
 			$name = "TEST_CONST_ADD_RAW_{$d}";
 			$this->assertTrue( self::$config_transformer->add( 'constant', $name, $data, array( 'raw' => true ) ), $name );
@@ -35,7 +59,7 @@ class AddRemoveTest extends TestCase {
 		}
 	}
 
-	public function testAddStringConstants() {
+	public function testAddStringConstants(): void {
 		foreach ( self::$string_data as $d => $data ) {
 			$name = "TEST_CONST_ADD_STRING_{$d}";
 			$this->assertTrue( self::$config_transformer->add( 'constant', $name, $data ), $name );
@@ -43,7 +67,7 @@ class AddRemoveTest extends TestCase {
 		}
 	}
 
-	public function testAddRawVariables() {
+	public function testAddRawVariables(): void {
 		foreach ( self::$raw_data as $d => $data ) {
 			$name = "test_var_add_raw_{$d}";
 			$this->assertTrue( self::$config_transformer->add( 'variable', $name, $data, array( 'raw' => true ) ), "\${$name}" );
@@ -51,7 +75,7 @@ class AddRemoveTest extends TestCase {
 		}
 	}
 
-	public function testAddStringVariables() {
+	public function testAddStringVariables(): void {
 		foreach ( self::$string_data as $d => $data ) {
 			$name = "test_var_add_string_{$d}";
 			$this->assertTrue( self::$config_transformer->add( 'variable', $name, $data ), "\${$name}" );
@@ -59,21 +83,21 @@ class AddRemoveTest extends TestCase {
 		}
 	}
 
-	public function testConstantNoAddIfExists() {
+	public function testConstantNoAddIfExists(): void {
 		$name = 'TEST_CONST_ADD_EXISTS';
 		$this->assertTrue( self::$config_transformer->add( 'constant', $name, 'foo' ), $name );
 		$this->assertTrue( self::$config_transformer->exists( 'constant', $name ), $name );
 		$this->assertFalse( self::$config_transformer->add( 'constant', $name, 'bar' ), $name );
 	}
 
-	public function testVariableNoAddIfExists() {
+	public function testVariableNoAddIfExists(): void {
 		$name = 'test_var_add_exists';
 		$this->assertTrue( self::$config_transformer->add( 'variable', $name, 'foo' ), "\${$name}" );
 		$this->assertTrue( self::$config_transformer->exists( 'variable', $name ), "\${$name}" );
 		$this->assertFalse( self::$config_transformer->add( 'variable', $name, 'bar' ), "\${$name}" );
 	}
 
-	public function testConfigValues() {
+	public function testConfigValues(): void {
 		require_once self::$test_config_path;
 
 		foreach ( self::$raw_data as $d => $data ) {
@@ -103,11 +127,12 @@ class AddRemoveTest extends TestCase {
 		$this->assertTrue( defined( 'TEST_CONST_ADD_EXISTS' ), 'TEST_CONST_ADD_EXISTS' );
 		$this->assertEquals( 'foo', constant( 'TEST_CONST_ADD_EXISTS' ), 'TEST_CONST_ADD_EXISTS' );
 
-		$this->assertTrue( ( isset( $test_var_add_exists ) || is_null( $test_var_add_exists ) ), '$test_var_update_add_missing' );
-		$this->assertEquals( 'foo', $test_var_add_exists, '$test_var_add_exists' );
+		$defined_vars = get_defined_vars();
+		$this->assertArrayHasKey( 'test_var_add_exists', $defined_vars, '$test_var_add_exists' );
+		$this->assertEquals( 'foo', $defined_vars['test_var_add_exists'], '$test_var_add_exists' );
 	}
 
-	public function testRemoveRawConstants() {
+	public function testRemoveRawConstants(): void {
 		foreach ( self::$raw_data as $d => $data ) {
 			$name = "TEST_CONST_ADD_RAW_{$d}";
 			$this->assertTrue( self::$config_transformer->exists( 'constant', $name ), $name );
@@ -116,7 +141,7 @@ class AddRemoveTest extends TestCase {
 		}
 	}
 
-	public function testRemoveStringConstants() {
+	public function testRemoveStringConstants(): void {
 		foreach ( self::$string_data as $d => $data ) {
 			$name = "TEST_CONST_ADD_STRING_{$d}";
 			$this->assertTrue( self::$config_transformer->exists( 'constant', $name ), $name );
@@ -125,7 +150,7 @@ class AddRemoveTest extends TestCase {
 		}
 	}
 
-	public function testRemoveRawVariables() {
+	public function testRemoveRawVariables(): void {
 		foreach ( self::$raw_data as $d => $data ) {
 			$name = "test_var_add_raw_{$d}";
 			$this->assertTrue( self::$config_transformer->exists( 'variable', $name ), "\${$name}" );
@@ -134,7 +159,7 @@ class AddRemoveTest extends TestCase {
 		}
 	}
 
-	public function testRemoveStringVariables() {
+	public function testRemoveStringVariables(): void {
 		foreach ( self::$string_data as $d => $data ) {
 			$name = "test_var_add_string_{$d}";
 			$this->assertTrue( self::$config_transformer->exists( 'variable', $name ), "\${$name}" );
@@ -143,7 +168,7 @@ class AddRemoveTest extends TestCase {
 		}
 	}
 
-	public function testRemoveConstantWithConcatenation() {
+	public function testRemoveConstantWithConcatenation(): void {
 		// Set up the initial state by defining a constant with concatenation
 		$name  = 'TEST_USER_PATH';
 		$value = "'/var/www/' . get_current_user()";
@@ -162,13 +187,13 @@ class AddRemoveTest extends TestCase {
 		$this->assertTrue( self::$config_transformer->exists( 'constant', $second_name ), "Check {$second_name} still exists" );
 	}
 
-	public function testAddConstantNoPlacementAnchor() {
+	public function testAddConstantNoPlacementAnchor(): void {
 		$this->expectException( Exception::class );
 		$this->expectExceptionMessage( 'Unable to locate placement anchor.' );
 		self::$config_transformer->add( 'constant', 'TEST_CONST_ADD_NO_ANCHOR', 'foo', array( 'anchor' => 'nothingtoseehere' ) );
 	}
 
-	public function testAddVariableNoPlacementAnchor() {
+	public function testAddVariableNoPlacementAnchor(): void {
 		$this->expectException( Exception::class );
 		$this->expectExceptionMessage( 'Unable to locate placement anchor.' );
 		self::$config_transformer->add( 'variable', 'test_var_add_no_anchor', 'foo', array( 'anchor' => 'nothingtoseehere' ) );
@@ -178,7 +203,7 @@ class AddRemoveTest extends TestCase {
 	 * @dataProvider invalidNameProvider
 	 */
 	#[DataProvider( 'invalidNameProvider' )] // phpcs:ignore PHPCompatibility.Attributes.NewAttributes.PHPUnitAttributeFound
-	public function testAddConstantInvalidName( $name ) {
+	public function testAddConstantInvalidName( $name ): void {
 		$this->expectException( Exception::class );
 		$this->expectExceptionMessage( 'Config name must be a valid PHP identifier.' );
 		self::$config_transformer->add( 'constant', $name, 'foo' );
@@ -188,7 +213,7 @@ class AddRemoveTest extends TestCase {
 	 * @dataProvider invalidNameProvider
 	 */
 	#[DataProvider( 'invalidNameProvider' )] // phpcs:ignore PHPCompatibility.Attributes.NewAttributes.PHPUnitAttributeFound
-	public function testAddVariableInvalidName( $name ) {
+	public function testAddVariableInvalidName( $name ): void {
 		$this->expectException( Exception::class );
 		$this->expectExceptionMessage( 'Config name must be a valid PHP identifier.' );
 		self::$config_transformer->add( 'variable', $name, 'foo' );
@@ -198,19 +223,23 @@ class AddRemoveTest extends TestCase {
 	 * @dataProvider invalidNameProvider
 	 */
 	#[DataProvider( 'invalidNameProvider' )] // phpcs:ignore PHPCompatibility.Attributes.NewAttributes.PHPUnitAttributeFound
-	public function testUpdateInvalidName( $name ) {
+	public function testUpdateInvalidName( $name ): void {
 		$this->expectException( Exception::class );
 		$this->expectExceptionMessage( 'Config name must be a valid PHP identifier.' );
 		self::$config_transformer->update( 'constant', $name, 'foo' );
 	}
 
-	public function testAddConstantNonStringName() {
+	/**
+	 * @dataProvider nonStringProvider
+	 */
+	#[DataProvider( 'nonStringProvider' )] // phpcs:ignore PHPCompatibility.Attributes.NewAttributes.PHPUnitAttributeFound
+	public function testAddConstantNonStringName( $name ): void {
 		$this->expectException( Exception::class );
 		$this->expectExceptionMessage( 'Config name must be a valid PHP identifier.' );
-		self::$config_transformer->add( 'constant', null, 'foo' );
+		self::$config_transformer->add( 'constant', $name, 'foo' );
 	}
 
-	public function testInvalidNameLeavesFileUnchanged() {
+	public function testInvalidNameLeavesFileUnchanged(): void {
 		$before  = file_get_contents( self::$test_config_path );
 		$message = '';
 		try {
@@ -222,6 +251,23 @@ class AddRemoveTest extends TestCase {
 		$this->assertSame( $before, file_get_contents( self::$test_config_path ) );
 	}
 
+	/**
+	 * Values of types other than string, to check that they are rejected.
+	 *
+	 * @return array<string, array{mixed}>
+	 */
+	public static function nonStringProvider() {
+		return array(
+			'null'    => array( null ),
+			'boolean' => array( true ),
+			'integer' => array( 123 ),
+			'array'   => array( array( 'foo' ) ),
+		);
+	}
+
+	/**
+	 * @return array<int, array{string}>
+	 */
 	public static function invalidNameProvider() {
 		return array(
 			array( '' ),
@@ -236,37 +282,45 @@ class AddRemoveTest extends TestCase {
 		);
 	}
 
-	public function testAddConstantNonString() {
+	/**
+	 * @dataProvider nonStringProvider
+	 */
+	#[DataProvider( 'nonStringProvider' )] // phpcs:ignore PHPCompatibility.Attributes.NewAttributes.PHPUnitAttributeFound
+	public function testAddConstantNonString( $value ): void {
 		$this->expectException( Exception::class );
 		$this->expectExceptionMessage( 'Config value must be a string.' );
-		self::$config_transformer->add( 'constant', 'TEST_CONST_ADD_NON_STRING', true );
+		self::$config_transformer->add( 'constant', 'TEST_CONST_ADD_NON_STRING', $value );
 	}
 
-	public function testAddVariableNonString() {
+	/**
+	 * @dataProvider nonStringProvider
+	 */
+	#[DataProvider( 'nonStringProvider' )] // phpcs:ignore PHPCompatibility.Attributes.NewAttributes.PHPUnitAttributeFound
+	public function testAddVariableNonString( $value ): void {
 		$this->expectException( Exception::class );
 		$this->expectExceptionMessage( 'Config value must be a string.' );
-		self::$config_transformer->add( 'variable', 'test_var_add_non_string', true );
+		self::$config_transformer->add( 'variable', 'test_var_add_non_string', $value );
 	}
 
-	public function testAddConstantEmptyStringRaw() {
+	public function testAddConstantEmptyStringRaw(): void {
 		$this->expectException( Exception::class );
 		$this->expectExceptionMessage( 'Raw value for empty string not supported.' );
 		self::$config_transformer->add( 'constant', 'TEST_CONST_ADD_EMPTY_STRING_RAW', '', array( 'raw' => true ) );
 	}
 
-	public function testAddVariableEmptyStringRaw() {
+	public function testAddVariableEmptyStringRaw(): void {
 		$this->expectException( Exception::class );
 		$this->expectExceptionMessage( 'Raw value for empty string not supported.' );
 		self::$config_transformer->add( 'variable', 'test_var_add_empty_string_raw', '', array( 'raw' => true ) );
 	}
 
-	public function testAddConstantWhitespaceStringRaw() {
+	public function testAddConstantWhitespaceStringRaw(): void {
 		$this->expectException( Exception::class );
 		$this->expectExceptionMessage( 'Raw value for empty string not supported.' );
 		self::$config_transformer->add( 'constant', 'TEST_CONST_ADD_WHITESPACE_STRING_RAW', '   ', array( 'raw' => true ) );
 	}
 
-	public function testAddVariableWhitespaceStringRaw() {
+	public function testAddVariableWhitespaceStringRaw(): void {
 		$this->expectException( Exception::class );
 		$this->expectExceptionMessage( 'Raw value for empty string not supported.' );
 		self::$config_transformer->add( 'variable', 'test_var_add_whitespace_string_raw', '   ', array( 'raw' => true ) );
