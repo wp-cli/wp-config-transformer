@@ -10,10 +10,16 @@ use WP_CLI\Tests\TestCase;
  */
 class EmptyLineCommentTest extends TestCase {
 
+	/**
+	 * @var string
+	 */
 	protected static $test_config_path;
+	/**
+	 * @var WPConfigTransformer
+	 */
 	protected static $config_transformer;
 
-	public static function set_up_before_class() {
+	public static function set_up_before_class(): void {
 		self::$test_config_path = __DIR__ . '/wp-config-test-empty-line-comment.php';
 
 		file_put_contents(
@@ -31,11 +37,11 @@ EOF
 	}
 
 
-	public static function tear_down_after_class() {
+	public static function tear_down_after_class(): void {
 		unlink( self::$test_config_path );
 	}
 
-	public function testConfigValues() {
+	public function testConfigValues(): void {
 		self::$config_transformer->update( 'constant', 'WP_HOME', 'https://wordpress.com' );
 
 		require_once self::$test_config_path;

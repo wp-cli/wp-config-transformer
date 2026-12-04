@@ -19,13 +19,16 @@ class DuplicateAnchorTest extends TestCase {
 	 */
 	const ANCHOR_LINE = "/* That's all, stop editing! Happy publishing. */";
 
+	/**
+	 * @var string
+	 */
 	protected static $test_config_path;
 
-	public static function set_up_before_class() {
+	public static function set_up_before_class(): void {
 		self::$test_config_path = __DIR__ . '/wp-config-test-duplicate-anchor.php';
 	}
 
-	public static function tear_down_after_class() {
+	public static function tear_down_after_class(): void {
 		if ( file_exists( self::$test_config_path ) ) {
 			unlink( self::$test_config_path );
 		}
@@ -51,7 +54,7 @@ class DuplicateAnchorTest extends TestCase {
 		return new WPConfigTransformer( self::$test_config_path );
 	}
 
-	public function testAddConstantOnlyOnce() {
+	public function testAddConstantOnlyOnce(): void {
 		$transformer = $this->get_transformer();
 
 		$this->assertTrue( $transformer->add( 'constant', 'TEST_CONST_DUPLICATE_ANCHOR', 'foo' ) );
@@ -62,7 +65,7 @@ class DuplicateAnchorTest extends TestCase {
 		$this->assertSame( 2, substr_count( $contents, self::ANCHOR_LINE ) );
 	}
 
-	public function testAddVariableOnlyOnce() {
+	public function testAddVariableOnlyOnce(): void {
 		$transformer = $this->get_transformer();
 
 		$this->assertTrue( $transformer->add( 'variable', 'test_var_duplicate_anchor', 'foo' ) );
@@ -73,7 +76,7 @@ class DuplicateAnchorTest extends TestCase {
 		$this->assertSame( 2, substr_count( $contents, self::ANCHOR_LINE ) );
 	}
 
-	public function testAddBeforeFirstAnchor() {
+	public function testAddBeforeFirstAnchor(): void {
 		$transformer = $this->get_transformer();
 
 		$this->assertTrue( $transformer->add( 'constant', 'TEST_CONST_BEFORE_ANCHOR', 'foo' ) );
@@ -86,7 +89,7 @@ class DuplicateAnchorTest extends TestCase {
 		);
 	}
 
-	public function testAddAfterFirstAnchor() {
+	public function testAddAfterFirstAnchor(): void {
 		$transformer = $this->get_transformer();
 
 		$this->assertTrue(
@@ -110,7 +113,7 @@ class DuplicateAnchorTest extends TestCase {
 		);
 	}
 
-	public function testMissingAnchorStillThrows() {
+	public function testMissingAnchorStillThrows(): void {
 		$transformer = $this->get_transformer();
 
 		$this->expectException( Exception::class );
