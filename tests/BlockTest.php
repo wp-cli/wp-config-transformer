@@ -58,7 +58,7 @@ class BlockTest extends TestCase {
 
 		// Trailing commas were introduced in PHP 7.3, see https://wiki.php.net/rfc/trailing-comma-function-calls.
 		if ( PHP_VERSION_ID >= 70300 ) {
-			self::$block_data['constant'] += self::getConstantsWithTrailingComma();
+			self::$block_data['constant'] = array_merge( self::$block_data['constant'], self::getConstantsWithTrailingComma() );
 		}
 
 		self::$block_data['variable'] = array_values(
