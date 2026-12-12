@@ -390,9 +390,43 @@ class WPConfigTransformer {
 			return false;
 		}
 
-		$result = file_put_contents( $this->wp_config_path, $contents, LOCK_EX );
+		// Write to a temporary file in the same directory and rename it over
+		// the config file, so a failed or interrupted write (full disk,
+		// process killed) can never leave wp-config.php truncated or empty.
+		// Resolve symlinks first so the link itself is preserved and its
+		// target is updated, as with a direct write.
+		$target_path = $this->wp_config_path;
+		if ( is_link( $target_path ) ) {
+			$real_path = realpath( $target_path );
+			if ( false !== $real_path ) {
+				$target_path = $real_path;
+			}
+		}
 
-		if ( false === $result ) {
+		$temp_path = tempnam( dirname( $target_path ), '.wp-config-' );
+		if ( false === $temp_path ) {
+			throw new Exception( 'Failed to update the config file.' );
+		}
+
+		$result = file_put_contents( $temp_path, $contents, LOCK_EX );
+
+		if ( false === $result || strlen( $contents ) !== $result ) {
+			// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Cleanup of our own temp file.
+			@unlink( $temp_path );
+			throw new Exception( 'Failed to update the config file.' );
+		}
+
+		// Preserve the original file permissions (tempnam() creates 0600).
+		$permissions = fileperms( $target_path );
+		if ( false !== $permissions ) {
+			// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Best effort; rename below is the critical step.
+			@chmod( $temp_path, $permissions & 0777 );
+		}
+
+		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Failure is handled by the exception below.
+		if ( ! @rename( $temp_path, $target_path ) ) {
+			// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Cleanup of our own temp file.
+			@unlink( $temp_path );
 			throw new Exception( 'Failed to update the config file.' );
 		}
 
