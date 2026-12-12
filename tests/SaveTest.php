@@ -4,23 +4,25 @@ use WP_CLI\Tests\TestCase;
 
 class SaveTest extends TestCase {
 
-	private $temp_dir;
+	private string $temp_dir;
 
 	protected function setUp(): void {
+		parent::setUp();
 		$this->temp_dir = sys_get_temp_dir() . '/wp-config-transformer-test-' . uniqid();
 		mkdir( $this->temp_dir );
 	}
 
 	protected function tearDown(): void {
-		foreach ( glob( $this->temp_dir . '/*' ) as $file ) {
+		foreach ( glob( $this->temp_dir . '/*' ) ?: [] as $file ) {
 			unlink( $file );
 		}
-		foreach ( glob( $this->temp_dir . '/.*' ) as $file ) {
+		foreach ( glob( $this->temp_dir . '/.*' ) ?: [] as $file ) {
 			if ( is_file( $file ) ) {
 				unlink( $file );
 			}
 		}
 		rmdir( $this->temp_dir );
+		parent::tearDown();
 	}
 
 	public function testSavePreservesPermissionsAndLeavesNoTempFiles(): void {
@@ -31,7 +33,7 @@ class SaveTest extends TestCase {
 		$transformer = new WPConfigTransformer( $path );
 		$transformer->update( 'constant', 'DB_NAME', 'new' );
 
-		$this->assertStringContainsString( "'new'", file_get_contents( $path ) );
+		$this->assertStringContainsString( "'new'", (string) file_get_contents( $path ) );
 		$this->assertSame( 0640, fileperms( $path ) & 0777 );
 		$this->assertSame( [ $path ], glob( $this->temp_dir . '/*' ) );
 		$this->assertEmpty( glob( $this->temp_dir . '/.wp-config-*' ) );
@@ -47,6 +49,6 @@ class SaveTest extends TestCase {
 		$transformer->update( 'constant', 'DB_NAME', 'new' );
 
 		$this->assertTrue( is_link( $link ) );
-		$this->assertStringContainsString( "'new'", file_get_contents( $target ) );
+		$this->assertStringContainsString( "'new'", (string) file_get_contents( $target ) );
 	}
 }
