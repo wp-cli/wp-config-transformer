@@ -4,7 +4,10 @@ use WP_CLI\Tests\TestCase;
 
 class SaveTest extends TestCase {
 
-	private string $temp_dir;
+	/**
+	 * @var string
+	 */
+	private $temp_dir;
 
 	protected function setUp(): void {
 		parent::setUp();
