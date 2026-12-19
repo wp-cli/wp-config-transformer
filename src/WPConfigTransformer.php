@@ -265,9 +265,52 @@ class WPConfigTransformer {
 			);
 		}
 
-		$contents = (string) preg_replace( $pattern, '', $this->wp_config_src );
+		$contents = $this->remove_outside_comments( $pattern, $this->wp_config_src );
 
 		return $this->save( $contents );
+	}
+
+	/**
+	 * Removes the matches of a pattern from the source, except those that start inside a comment.
+	 *
+	 * @param string $pattern Pattern that matches a config definition.
+	 * @param string $src     Config file source.
+	 *
+	 * @return string
+	 */
+	protected function remove_outside_comments( $pattern, $src ) {
+		// Byte offsets where each comment ends, keyed by the offset where it starts.
+		$comments = array();
+		$offset   = 0;
+		foreach ( token_get_all( $src ) as $token ) {
+			$text = is_array( $token ) ? $token[1] : $token;
+			if ( is_array( $token ) && in_array( $token[0], array( T_COMMENT, T_DOC_COMMENT ), true ) ) {
+				$comments[ $offset ] = $offset + strlen( $text );
+			}
+			$offset += strlen( $text );
+		}
+
+		$contents = '';
+		$copied   = 0;
+		$offset   = 0;
+		while ( preg_match( $pattern, $src, $match, PREG_OFFSET_CAPTURE, $offset ) ) {
+			$start = $match[0][1];
+			$end   = $start + strlen( $match[0][0] );
+
+			foreach ( $comments as $comment_start => $comment_end ) {
+				if ( $start >= $comment_start && $start < $comment_end ) {
+					// Leave commented-out definitions, such as a disabled copy of the config, as they are.
+					$offset = $comment_end;
+					continue 2;
+				}
+			}
+
+			$contents .= substr( $src, $copied, $start - $copied );
+			$copied    = $end;
+			$offset    = $end;
+		}
+
+		return $contents . substr( $src, $copied );
 	}
 
 	/**
