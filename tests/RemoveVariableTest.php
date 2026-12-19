@@ -1,0 +1,114 @@
+<?php
+
+use PHPUnit\Framework\Attributes\DataProvider;
+use WP_CLI\Tests\TestCase;
+
+/**
+ * Removing a variable must remove only its own statement, and leave the statements after it untouched.
+ *
+ * See: https://github.com/wp-cli/wp-config-transformer/issues/75
+ */
+class RemoveVariableTest extends TestCase {
+
+	/**
+	 * @var string
+	 */
+	protected static $test_config_path;
+
+	public static function set_up_before_class(): void {
+		self::$test_config_path = __DIR__ . '/wp-config-test-remove-variable.php';
+	}
+
+	public static function tear_down_after_class(): void {
+		if ( file_exists( self::$test_config_path ) ) {
+			unlink( self::$test_config_path );
+		}
+	}
+
+	/**
+	 * @return array<string, array{string, string, string}>
+	 */
+	public static function removeVariableProvider(): array {
+		$tail = "\n/**\n * For developers: WordPress debugging mode.\n */\ndefine( 'WP_DEBUG', false );\n\n/* Add any custom values between this line and the \"stop editing\" line. */\n";
+
+		return array(
+			'no trailing comment'               => array(
+				'table_prefix',
+				"<?php\n\$table_prefix = 'wp_';\n{$tail}",
+				"<?php\n{$tail}",
+			),
+			'trailing line comment'             => array(
+				'table_prefix',
+				"<?php\n\$table_prefix = 'wp_'; // changed from default\n{$tail}",
+				"<?php\n{$tail}",
+			),
+			'trailing hash comment'             => array(
+				'table_prefix',
+				"<?php\n\$table_prefix = 'wp_'; # changed from default\n{$tail}",
+				"<?php\n{$tail}",
+			),
+			'trailing block comment'            => array(
+				'table_prefix',
+				"<?php\n\$table_prefix = 'wp_'; /* changed from default */\n{$tail}",
+				"<?php\n{$tail}",
+			),
+			'trailing block and line comment'   => array(
+				'table_prefix',
+				"<?php\n\t\$table_prefix = 'wp_'; /* changed */ // from default\n{$tail}",
+				"<?php\n{$tail}",
+			),
+			'semicolon in the value'            => array(
+				'table_prefix',
+				"<?php\n\$table_prefix = 'wp;_'; // changed from default\n{$tail}",
+				"<?php\n{$tail}",
+			),
+			'multi-line value with comments'    => array(
+				'list',
+				"<?php\n\$list = array(\n\t'a' => 1, // first;\n\t'b' => function () { return 2; },\n); // done\ndefine( 'WP_DEBUG', false );\n",
+				"<?php\ndefine( 'WP_DEBUG', false );\n",
+			),
+			'statement after it on the line'    => array(
+				'table_prefix',
+				"<?php\n\$table_prefix = 'wp_'; define( 'WP_DEBUG', false );\n",
+				"<?php\ndefine( 'WP_DEBUG', false );\n",
+			),
+			'statement before it on the line'   => array(
+				'table_prefix',
+				"<?php\ndefine( 'WP_DEBUG', false ); \$table_prefix = 'wp_'; // changed\ndefine( 'WP_CACHE', true );\n",
+				"<?php\ndefine( 'WP_DEBUG', false );\ndefine( 'WP_CACHE', true );\n",
+			),
+			'last line without a line break'    => array(
+				'table_prefix',
+				"<?php\ndefine( 'WP_DEBUG', false );\n\$table_prefix = 'wp_'; // changed",
+				"<?php\ndefine( 'WP_DEBUG', false );\n",
+			),
+			'variable with a longer name'       => array(
+				'table_prefix',
+				"<?php\n\$table_prefix_old = 'old_';\n\$table_prefix = 'wp_'; // changed\n",
+				"<?php\n\$table_prefix_old = 'old_';\n",
+			),
+			'duplicate assignments'             => array(
+				'table_prefix',
+				"<?php\n\$table_prefix = 'old_'; // first\ndefine( 'WP_DEBUG', false );\n\$table_prefix = 'wp_';\n",
+				"<?php\ndefine( 'WP_DEBUG', false );\n",
+			),
+			'multi-line block comment after it' => array(
+				'table_prefix',
+				"<?php\n\$table_prefix = 'wp_'; /* changed\n from default */\ndefine( 'WP_DEBUG', false );\n",
+				"<?php\n/* changed\n from default */\ndefine( 'WP_DEBUG', false );\n",
+			),
+		);
+	}
+
+	/**
+	 * @dataProvider removeVariableProvider
+	 */
+	#[DataProvider( 'removeVariableProvider' )] // phpcs:ignore PHPCompatibility.Attributes.NewAttributes.PHPUnitAttributeFound
+	public function testRemoveVariable( string $name, string $source, string $expected ): void {
+		file_put_contents( self::$test_config_path, $source );
+
+		$config_transformer = new WPConfigTransformer( self::$test_config_path );
+		$this->assertTrue( $config_transformer->remove( 'variable', $name ) );
+		$this->assertSame( $expected, file_get_contents( self::$test_config_path ) );
+	}
+}
