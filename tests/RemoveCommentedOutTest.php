@@ -4,7 +4,8 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use WP_CLI\Tests\TestCase;
 
 /**
- * Removing a config must leave commented-out copies of it, and the lines after them, untouched.
+ * Removing a config must leave commented-out copies of it, and the lines after them, untouched,
+ * while still removing every live definition.
  *
  * See: https://github.com/wp-cli/wp-config-transformer/issues/73
  */
@@ -53,6 +54,24 @@ class RemoveCommentedOutTest extends TestCase {
 				'WP_DEBUG',
 				"<?php\n/* define( 'WP_DEBUG', false ); */\ndefine( 'WP_DEBUG', true );\n",
 				"<?php\n/* define( 'WP_DEBUG', false ); */\n",
+			),
+			'duplicate on the same line'   => array(
+				'constant',
+				'WP_DEBUG',
+				"<?php\ndefine( 'WP_DEBUG', true ); define( 'WP_DEBUG', false );\ndefine( 'FORCE_SSL_ADMIN', true );\n",
+				"<?php\ndefine( 'FORCE_SSL_ADMIN', true );\n",
+			),
+			'indented duplicate'           => array(
+				'constant',
+				'WP_DEBUG',
+				"<?php\nif ( true ) {\n\tdefine( 'WP_DEBUG', true );\n\tdefine( 'WP_DEBUG', false );\n}\n",
+				"<?php\nif ( true ) {\n\t}\n",
+			),
+			'after a block comment'        => array(
+				'constant',
+				'WP_DEBUG',
+				"<?php\n/* Debugging. */ define( 'WP_DEBUG', true );\ndefine( 'FORCE_SSL_ADMIN', true );\n",
+				"<?php\n/* Debugging. */ define( 'FORCE_SSL_ADMIN', true );\n",
 			),
 		);
 	}

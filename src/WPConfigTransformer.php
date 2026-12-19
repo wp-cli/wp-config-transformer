@@ -255,7 +255,7 @@ class WPConfigTransformer {
 
 		if ( 'constant' === $type ) {
 			$pattern = sprintf(
-				"/(?<=^|;|<\\?php\\s|<\\?\\s)\\h*\\K(?:defined\s*\(\s*['\"][^'\\\"]+['\"]\s*\)\s*(?:or|\|\|)\s*)?\bdefine\s*\(\s*['\"]%s['\"]\s*,\s*(('[^']*'|\"[^\"]*\")|\s*(?:[\s\S]*?))\s*\)\s*;\s*/mi",
+				"/(?:(?<=^|;|\\*\\/|<\\?php\\s|<\\?\\s)|\\G)\\h*\\K(?:defined\s*\(\s*['\"][^'\\\"]+['\"]\s*\)\s*(?:or|\|\|)\s*)?\bdefine\s*\(\s*['\"]%s['\"]\s*,\s*(('[^']*'|\"[^\"]*\")|\s*(?:[\s\S]*?))\s*\)\s*;\s*/mi",
 				preg_quote( $name, '/' )
 			);
 		} else {
