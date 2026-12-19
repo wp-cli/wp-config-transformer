@@ -295,7 +295,7 @@ class WPConfigTransformer {
 		$openers          = array( '(', '[', '{', T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES );
 		$group_openers    = array( '(', '[' );
 		$brace_openers    = array( '{', T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES );
-		$control_keywords = array( T_IF, T_ELSEIF, T_WHILE, T_FOR, T_FOREACH, T_SWITCH );
+		$control_keywords = array( T_IF, T_ELSEIF, T_WHILE, T_FOR, T_FOREACH, T_SWITCH, T_DECLARE );
 		$count            = count( $tokens );
 		$ranges           = array();
 
@@ -311,6 +311,8 @@ class WPConfigTransformer {
 		$groups           = array(); // For each open parenthesis or bracket, whether it encloses a control structure header.
 		$braces           = array(); // For each open curly brace, whether it encloses a function body.
 		$function_pending = false;   // Whether a function declaration has started, but not its body.
+		$label_pending    = false;   // Whether a `case` or `default` label has started, but not its colon.
+		$ternaries        = 0;       // Number of `?` in the statement still waiting for their `:`.
 
 		for ( $i = 0; $i < $count; ++$i ) {
 			$id = $tokens[ $i ][0];
@@ -337,12 +339,29 @@ class WPConfigTransformer {
 				$function_pending = false;
 			}
 
-			// A semicolon in a `for` header does not end a statement. The colon after
-			// a control structure header or `else` starts a block in alternative syntax.
-			$ends_statement  = ( ';' === $id && empty( $groups ) ) || ( ':' === $id && $after_header );
-			$statement_start = $ends_statement || in_array( $id, array( T_OPEN_TAG, '{', '}' ), true );
+			// The colon after a control structure header or `else` starts a block in alternative
+			// syntax, and the one after a `case` or `default` label starts its statements.
+			$block_colon = false;
+			if ( '?' === $id ) {
+				++$ternaries;
+			} elseif ( ':' === $id && $ternaries > 0 ) {
+				--$ternaries;
+			} elseif ( ':' === $id ) {
+				$block_colon = $after_header || $label_pending;
+			} elseif ( T_CASE === $id || T_DEFAULT === $id ) {
+				$label_pending = true;
+			}
+
+			// A semicolon in a `for` header does not end a statement.
+			$ends_statement  = ( ';' === $id && empty( $groups ) ) || $block_colon;
+			$statement_start = $ends_statement || in_array( $id, array( T_OPEN_TAG, T_CLOSE_TAG, '{', '}' ), true );
 			$after_header    = $closes_header || T_ELSE === $id;
 			$previous        = $id;
+
+			if ( $statement_start ) {
+				$label_pending = false;
+				$ternaries     = 0;
+			}
 
 			// An assignment in a function body sets a local variable, not the config.
 			if ( ! $at_statement_start || T_VARIABLE !== $id || '$' . $name !== $tokens[ $i ][1] || in_array( true, $braces, true ) ) {
@@ -358,8 +377,9 @@ class WPConfigTransformer {
 				continue;
 			}
 
-			// Find the semicolon that ends the statement, outside any brackets in the value.
+			// Find the semicolon or close tag that ends the statement, outside any brackets in the value.
 			$end   = null;
+			$last  = $next; // The last significant token so far.
 			$depth = 0;
 			for ( $j = $next + 1; $j < $count; ++$j ) {
 				$id = $tokens[ $j ][0];
@@ -367,11 +387,23 @@ class WPConfigTransformer {
 					++$depth;
 				} elseif ( in_array( $id, array( ')', ']', '}' ), true ) ) {
 					--$depth;
+					if ( $depth < 0 ) {
+						// The variable is inside an expression, such as an arm of a `match`.
+						break;
+					}
 				} elseif ( ';' === $id && 0 === $depth ) {
 					$end = $j;
 					break;
 				} elseif ( T_CLOSE_TAG === $id ) {
+					if ( 0 === $depth ) {
+						// The close tag ends the statement, but is not part of it.
+						$end = $last;
+					}
 					break;
+				}
+
+				if ( ! in_array( $id, $insignificant, true ) ) {
+					$last = $j;
 				}
 			}
 			if ( null === $end ) {
@@ -401,14 +433,14 @@ class WPConfigTransformer {
 	 *
 	 * @param array<int, array{0: int|string, 1: string, 2: int}> $tokens Tokens with their offsets.
 	 * @param int                                                 $first  Index of the first token of the statement.
-	 * @param int                                                 $last   Index of the semicolon that ends the statement.
+	 * @param int                                                 $last   Index of the last token of the statement.
 	 * @param string                                              $src    Config file source.
 	 *
 	 * @return array{0: int, 1: int} Start and end offset.
 	 */
 	protected function get_statement_removal_range( array $tokens, $first, $last, $src ) {
 		$start         = $tokens[ $first ][2];
-		$statement_end = $tokens[ $last ][2] + 1;
+		$statement_end = $tokens[ $last ][2] + strlen( $tokens[ $last ][1] );
 
 		$line_start    = strrpos( substr( $src, 0, $start ), "\n" );
 		$line_start    = false === $line_start ? 0 : $line_start + 1;

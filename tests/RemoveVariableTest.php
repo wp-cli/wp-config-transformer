@@ -117,6 +117,26 @@ class RemoveVariableTest extends TestCase {
 				"<?php\n\$table_prefix = 'wp_';\nfunction get_prefix() { \$table_prefix = 'x_'; return \$table_prefix; }\n",
 				"<?php\nfunction get_prefix() { \$table_prefix = 'x_'; return \$table_prefix; }\n",
 			),
+			'assignment in a match arm'         => array(
+				'table_prefix',
+				"<?php\n\$table_prefix = 'wp_';\n\$result = match ( true ) { \$table_prefix = 'old_' => true };\nif ( true ) { define( 'WP_DEBUG', false ); }\n",
+				"<?php\n\$result = match ( true ) { \$table_prefix = 'old_' => true };\nif ( true ) { define( 'WP_DEBUG', false ); }\n",
+			),
+			'switch labels'                     => array(
+				'table_prefix',
+				"<?php\nswitch ( true ) {\n\tcase true:\n\t\t\$table_prefix = 'wp_'; // c\n\t\tbreak;\n\tdefault:\n\t\t\$table_prefix = 'x_';\n}\n",
+				"<?php\nswitch ( true ) {\n\tcase true:\n\t\tbreak;\n\tdefault:\n}\n",
+			),
+			'declare block'                     => array(
+				'table_prefix',
+				"<?php\ndeclare( ticks = 1 ):\n\t\$table_prefix = 'wp_';\nenddeclare;\n",
+				"<?php\ndeclare( ticks = 1 ):\nenddeclare;\n",
+			),
+			'assignment after a ternary colon'  => array(
+				'table_prefix',
+				"<?php\n\$table_prefix = 'wp_';\n\$x = true ? 1 : \$table_prefix = 'y_';\n",
+				"<?php\n\$x = true ? 1 : \$table_prefix = 'y_';\n",
+			),
 			'compound assignment'               => array(
 				'table_prefix',
 				"<?php\n\$table_prefix = 'wp_';\n\$table_prefix .= 'site_'; // keep\n",
@@ -125,7 +145,7 @@ class RemoveVariableTest extends TestCase {
 			'assignment ended by a close tag'   => array(
 				'table_prefix',
 				"<?php\n\$table_prefix = 'wp_';\n?>\n<?php \$table_prefix = 'old_' ?>\n",
-				"<?php\n?>\n<?php \$table_prefix = 'old_' ?>\n",
+				"<?php\n?>\n<?php ?>\n",
 			),
 			'trailing spaces after it'          => array(
 				'table_prefix',
