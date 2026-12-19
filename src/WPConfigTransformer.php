@@ -243,6 +243,8 @@ class WPConfigTransformer {
 	/**
 	 * Removes a config from the wp-config.php file.
 	 *
+	 * @throws Exception If the config can not be removed from the config file.
+	 *
 	 * @param string $type Config type (constant or variable).
 	 * @param string $name Config name.
 	 *
@@ -272,6 +274,8 @@ class WPConfigTransformer {
 
 	/**
 	 * Removes the matches of a pattern from the source, except those that start inside a comment.
+	 *
+	 * @throws Exception If the pattern fails to match, for example because of the backtrack limit.
 	 *
 	 * @param string $pattern Pattern that matches a config definition.
 	 * @param string $src     Config file source.
@@ -308,6 +312,11 @@ class WPConfigTransformer {
 			$contents .= substr( $src, $copied, $start - $copied );
 			$copied    = $end;
 			$offset    = $end;
+		}
+
+		if ( PREG_NO_ERROR !== preg_last_error() ) {
+			// Don't save a partial removal.
+			throw new Exception( 'Unable to remove the config from the config file.' );
 		}
 
 		return $contents . substr( $src, $copied );

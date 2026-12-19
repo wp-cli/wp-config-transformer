@@ -80,4 +80,29 @@ class RemoveCommentedOutTest extends TestCase {
 		$this->assertTrue( $config_transformer->remove( $type, $name ) );
 		$this->assertSame( $expected, file_get_contents( self::$test_config_path ) );
 	}
+
+	public function testRemoveDoesNotSavePartialRemovalOnRegexError(): void {
+		$source = "<?php\ndefine( 'WP_DEBUG', true );\ndefine( 'WP_DEBUG', " . str_repeat( '1 + ', 2000 ) . "1 );\n";
+		file_put_contents( self::$test_config_path, $source );
+
+		$backtrack_limit = (string) ini_get( 'pcre.backtrack_limit' );
+		ini_set( 'pcre.backtrack_limit', '1000' ); // phpcs:ignore WordPress.PHP.IniSet.Risky
+
+		try {
+			$config_transformer = new WPConfigTransformer( self::$test_config_path );
+			$config_transformer->remove( 'constant', 'WP_DEBUG' );
+			$removed = true;
+		} catch ( Exception $e ) {
+			$removed = false;
+		} finally {
+			ini_set( 'pcre.backtrack_limit', $backtrack_limit ); // phpcs:ignore WordPress.PHP.IniSet.Risky
+		}
+
+		if ( $removed ) {
+			// The pattern did not hit the limit here: then both definitions must be gone.
+			$this->assertFalse( ( new WPConfigTransformer( self::$test_config_path ) )->exists( 'constant', 'WP_DEBUG' ) );
+		} else {
+			$this->assertSame( $source, file_get_contents( self::$test_config_path ) );
+		}
+	}
 }
