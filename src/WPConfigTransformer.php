@@ -253,21 +253,241 @@ class WPConfigTransformer {
 			return false;
 		}
 
-		if ( 'constant' === $type ) {
-			$pattern = sprintf(
-				"/(?:defined\s*\(\s*['\"][^'\\\"]+['\"]\s*\)\s*(?:or|\|\|)\s*)?\bdefine\s*\(\s*['\"]%s['\"]\s*,\s*(('[^']*'|\"[^\"]*\")|\s*(?:[\s\S]*?))\s*\)\s*;\s*/mi",
-				preg_quote( $name, '/' )
-			);
-		} else {
-			$pattern = sprintf(
-				'/^\s*\$%s\s*=\s*[\s\S]*?;\s*$/mi',
-				preg_quote( $name, '/' )
-			);
+		if ( 'variable' === $type ) {
+			return $this->save( $this->remove_variable( $name, $this->wp_config_src ) );
 		}
+
+		$pattern = sprintf(
+			"/(?:defined\s*\(\s*['\"][^'\\\"]+['\"]\s*\)\s*(?:or|\|\|)\s*)?\bdefine\s*\(\s*['\"]%s['\"]\s*,\s*(('[^']*'|\"[^\"]*\")|\s*(?:[\s\S]*?))\s*\)\s*;\s*/mi",
+			preg_quote( $name, '/' )
+		);
 
 		$contents = (string) preg_replace( $pattern, '', $this->wp_config_src );
 
 		return $this->save( $contents );
+	}
+
+	/**
+	 * Removes the assignments of a variable from the source.
+	 *
+	 * The assignments are found with the PHP tokenizer, so that a semicolon in a string
+	 * does not end a statement early, and a comment after a statement does not make
+	 * the removal run into the statements that follow it.
+	 *
+	 * See: https://github.com/wp-cli/wp-config-transformer/issues/75
+	 *
+	 * @param string $name Variable name, without the leading dollar sign.
+	 * @param string $src  Config file source.
+	 *
+	 * @return string
+	 */
+	protected function remove_variable( $name, $src ) {
+		// Each token as its ID (a single character for simple tokens), text and byte offset.
+		$tokens = array();
+		$offset = 0;
+		foreach ( token_get_all( $src ) as $token ) {
+			$text     = is_array( $token ) ? $token[1] : $token;
+			$tokens[] = array( is_array( $token ) ? $token[0] : $token, $text, $offset );
+			$offset  += strlen( $text );
+		}
+
+		$insignificant    = array( T_WHITESPACE, T_COMMENT, T_DOC_COMMENT );
+		$openers          = array( '(', '[', '{', T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES );
+		$group_openers    = array( '(', '[' );
+		$brace_openers    = array( '{', T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES );
+		$control_keywords = array( T_IF, T_ELSEIF, T_WHILE, T_FOR, T_FOREACH, T_SWITCH, T_DECLARE );
+		$count            = count( $tokens );
+		$ranges           = array();
+
+		// From PHP 8.0, `#[` opens an attribute that a plain `]` closes. Before that, it starts a comment.
+		if ( defined( 'T_ATTRIBUTE' ) ) {
+			$openers[]       = constant( 'T_ATTRIBUTE' );
+			$group_openers[] = constant( 'T_ATTRIBUTE' );
+		}
+
+		$statement_start  = true;    // Whether the next significant token starts a statement.
+		$after_header     = false;   // Whether the previous significant token ends a control structure header, or is `else`.
+		$previous         = null;    // ID of the previous significant token.
+		$groups           = array(); // For each open parenthesis or bracket, whether it encloses a control structure header.
+		$braces           = array(); // For each open curly brace, whether it encloses a function body.
+		$function_pending = false;   // Whether a function declaration has started, but not its body.
+		$label_pending    = false;   // Whether a `case` or `default` label has started, but not its colon.
+		$ternaries        = 0;       // Number of `?` in the statement still waiting for their `:`.
+
+		for ( $i = 0; $i < $count; ++$i ) {
+			$id = $tokens[ $i ][0];
+			if ( in_array( $id, $insignificant, true ) ) {
+				continue;
+			}
+
+			$at_statement_start = $statement_start;
+			$closes_header      = false;
+
+			if ( in_array( $id, $group_openers, true ) ) {
+				$groups[] = '(' === $id && in_array( $previous, $control_keywords, true );
+			} elseif ( ')' === $id || ']' === $id ) {
+				$closes_header = true === array_pop( $groups );
+			} elseif ( in_array( $id, $brace_openers, true ) ) {
+				$braces[]         = $function_pending;
+				$function_pending = false;
+			} elseif ( '}' === $id ) {
+				array_pop( $braces );
+			} elseif ( T_FUNCTION === $id ) {
+				$function_pending = true;
+			} elseif ( ';' === $id && empty( $groups ) ) {
+				// An abstract or interface method has no body.
+				$function_pending = false;
+			}
+
+			// The colon after a control structure header or `else` starts a block in alternative
+			// syntax, and the one after a `case` or `default` label starts its statements.
+			$block_colon = false;
+			if ( '?' === $id ) {
+				++$ternaries;
+			} elseif ( ':' === $id && $ternaries > 0 ) {
+				--$ternaries;
+			} elseif ( ':' === $id ) {
+				$block_colon = $after_header || $label_pending;
+			} elseif ( T_CASE === $id || T_DEFAULT === $id ) {
+				$label_pending = true;
+			}
+
+			// A semicolon in a `for` header does not end a statement.
+			$ends_statement  = ( ';' === $id && empty( $groups ) ) || $block_colon;
+			$statement_start = $ends_statement || in_array( $id, array( T_OPEN_TAG, T_CLOSE_TAG, '{', '}' ), true );
+			$after_header    = $closes_header || T_ELSE === $id;
+			$previous        = $id;
+
+			if ( $statement_start ) {
+				$label_pending = false;
+				$ternaries     = 0;
+			}
+
+			// An assignment in a function body sets a local variable, not the config.
+			if ( ! $at_statement_start || T_VARIABLE !== $id || '$' . $name !== $tokens[ $i ][1] || in_array( true, $braces, true ) ) {
+				continue;
+			}
+
+			// The variable must be followed by a plain assignment.
+			$next = $i + 1;
+			while ( $next < $count && in_array( $tokens[ $next ][0], $insignificant, true ) ) {
+				++$next;
+			}
+			if ( $next >= $count || '=' !== $tokens[ $next ][0] ) {
+				continue;
+			}
+
+			// Find the semicolon or close tag that ends the statement, outside any brackets in the value.
+			$end   = null;
+			$last  = $next; // The last significant token so far.
+			$depth = 0;
+			for ( $j = $next + 1; $j < $count; ++$j ) {
+				$id = $tokens[ $j ][0];
+				if ( in_array( $id, $openers, true ) ) {
+					++$depth;
+				} elseif ( in_array( $id, array( ')', ']', '}' ), true ) ) {
+					--$depth;
+					if ( $depth < 0 ) {
+						// The variable is inside an expression, such as an arm of a `match`.
+						break;
+					}
+				} elseif ( ';' === $id && 0 === $depth ) {
+					$end = $j;
+					break;
+				} elseif ( T_CLOSE_TAG === $id ) {
+					if ( 0 === $depth ) {
+						// The close tag ends the statement, but is not part of it.
+						$end = $last;
+					}
+					break;
+				}
+
+				if ( ! in_array( $id, $insignificant, true ) ) {
+					$last = $j;
+				}
+			}
+			if ( null === $end ) {
+				continue;
+			}
+
+			$ranges[]        = $this->get_statement_removal_range( $tokens, $i, $end, $src );
+			$i               = $end;
+			$statement_start = true;
+			$after_header    = false;
+			$previous        = ';';
+		}
+
+		$contents = '';
+		$copied   = 0;
+		foreach ( $ranges as $range ) {
+			$start     = max( $range[0], $copied );
+			$contents .= substr( $src, $copied, $start - $copied );
+			$copied    = max( $range[1], $copied );
+		}
+
+		return $contents . substr( $src, $copied );
+	}
+
+	/**
+	 * Gets the byte range to remove for a statement, along with the comment and line break that follow it.
+	 *
+	 * @param array<int, array{0: int|string, 1: string, 2: int}> $tokens Tokens with their offsets.
+	 * @param int                                                 $first  Index of the first token of the statement.
+	 * @param int                                                 $last   Index of the last token of the statement.
+	 * @param string                                              $src    Config file source.
+	 *
+	 * @return array{0: int, 1: int} Start and end offset.
+	 */
+	protected function get_statement_removal_range( array $tokens, $first, $last, $src ) {
+		$start         = $tokens[ $first ][2];
+		$statement_end = $tokens[ $last ][2] + strlen( $tokens[ $last ][1] );
+
+		$line_start    = strrpos( substr( $src, 0, $start ), "\n" );
+		$line_start    = false === $line_start ? 0 : $line_start + 1;
+		$starts_line   = '' === trim( substr( $src, $line_start, $start - $line_start ), " \t" );
+		$code_follows  = false;
+		$line_end      = strlen( $src ); // Where the rest of the line ends, before the line break.
+		$next_line     = strlen( $src ); // Where the next line starts.
+		$count         = count( $tokens );
+		$after_spacing = $statement_end;
+
+		for ( $i = $last + 1; $i < $count; ++$i ) {
+			list( $id, $text, $offset ) = $tokens[ $i ];
+
+			if ( T_WHITESPACE === $id || T_COMMENT === $id || T_DOC_COMMENT === $id ) {
+				$newline = strpos( $text, "\n" );
+				if ( false === $newline ) {
+					if ( T_WHITESPACE === $id && $i === $last + 1 ) {
+						$after_spacing = $offset + strlen( $text );
+					}
+					continue;
+				}
+
+				// The line ends in whitespace, or in a `//` or `#` comment, which includes its line break before PHP 8.0.
+				if ( T_WHITESPACE === $id || strlen( $text ) - 1 === $newline ) {
+					$line_end  = $offset + $newline;
+					$next_line = $line_end + 1;
+					break;
+				}
+			}
+
+			// Code, or a block comment that spans lines, follows on the same line.
+			$code_follows = true;
+			break;
+		}
+
+		if ( $code_follows ) {
+			// Leave the rest of the line as it is.
+			return array( $start, $after_spacing );
+		}
+
+		if ( $starts_line ) {
+			// Remove the whole line.
+			return array( $line_start, $next_line );
+		}
+
+		// Remove the statement, the trailing comment and the spacing before them, but keep the line break.
+		return array( strlen( rtrim( substr( $src, 0, $start ), " \t" ) ), $line_end );
 	}
 
 	/**
