@@ -92,6 +92,21 @@ class RemoveVariableTest extends TestCase {
 				"<?php\n\$table_prefix = 'old_'; // first\ndefine( 'WP_DEBUG', false );\n\$table_prefix = 'wp_';\n",
 				"<?php\ndefine( 'WP_DEBUG', false );\n",
 			),
+			'compound assignment'               => array(
+				'table_prefix',
+				"<?php\n\$table_prefix = 'wp_';\n\$table_prefix .= 'site_'; // keep\n",
+				"<?php\n\$table_prefix .= 'site_'; // keep\n",
+			),
+			'assignment ended by a close tag'   => array(
+				'table_prefix',
+				"<?php\n\$table_prefix = 'wp_';\n?>\n<?php \$table_prefix = 'old_' ?>\n",
+				"<?php\n?>\n<?php \$table_prefix = 'old_' ?>\n",
+			),
+			'trailing spaces after it'          => array(
+				'table_prefix',
+				"<?php\ndefine( 'WP_DEBUG', false ); \$table_prefix = 'wp_';  \ndefine( 'WP_CACHE', true );\n",
+				"<?php\ndefine( 'WP_DEBUG', false );\ndefine( 'WP_CACHE', true );\n",
+			),
 			'multi-line block comment after it' => array(
 				'table_prefix',
 				"<?php\n\$table_prefix = 'wp_'; /* changed\n from default */\ndefine( 'WP_DEBUG', false );\n",

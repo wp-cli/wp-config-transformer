@@ -389,16 +389,10 @@ class WPConfigTransformer {
 					continue;
 				}
 
-				if ( T_WHITESPACE === $id ) {
-					$line_end  = $offset;
-					$next_line = $offset + $newline + 1;
-					break;
-				}
-
-				// Before PHP 8.0, a `//` or `#` comment includes the line break that ends it.
-				if ( strlen( $text ) - 1 === $newline && ( '#' === $text[0] || '//' === substr( $text, 0, 2 ) ) ) {
+				// The line ends in whitespace, or in a `//` or `#` comment, which includes its line break before PHP 8.0.
+				if ( T_WHITESPACE === $id || strlen( $text ) - 1 === $newline ) {
 					$line_end  = $offset + $newline;
-					$next_line = $offset + $newline + 1;
+					$next_line = $line_end + 1;
 					break;
 				}
 			}
