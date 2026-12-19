@@ -253,21 +253,173 @@ class WPConfigTransformer {
 			return false;
 		}
 
-		if ( 'constant' === $type ) {
-			$pattern = sprintf(
-				"/(?:defined\s*\(\s*['\"][^'\\\"]+['\"]\s*\)\s*(?:or|\|\|)\s*)?\bdefine\s*\(\s*['\"]%s['\"]\s*,\s*(('[^']*'|\"[^\"]*\")|\s*(?:[\s\S]*?))\s*\)\s*;\s*/mi",
-				preg_quote( $name, '/' )
-			);
-		} else {
-			$pattern = sprintf(
-				'/^\s*\$%s\s*=\s*[\s\S]*?;\s*$/mi',
-				preg_quote( $name, '/' )
-			);
+		if ( 'variable' === $type ) {
+			return $this->save( $this->remove_variable( $name, $this->wp_config_src ) );
 		}
+
+		$pattern = sprintf(
+			"/(?:defined\s*\(\s*['\"][^'\\\"]+['\"]\s*\)\s*(?:or|\|\|)\s*)?\bdefine\s*\(\s*['\"]%s['\"]\s*,\s*(('[^']*'|\"[^\"]*\")|\s*(?:[\s\S]*?))\s*\)\s*;\s*/mi",
+			preg_quote( $name, '/' )
+		);
 
 		$contents = (string) preg_replace( $pattern, '', $this->wp_config_src );
 
 		return $this->save( $contents );
+	}
+
+	/**
+	 * Removes the assignments of a variable from the source.
+	 *
+	 * The assignments are found with the PHP tokenizer, so that a semicolon in a string
+	 * does not end a statement early, and a comment after a statement does not make
+	 * the removal run into the statements that follow it.
+	 *
+	 * See: https://github.com/wp-cli/wp-config-transformer/issues/75
+	 *
+	 * @param string $name Variable name, without the leading dollar sign.
+	 * @param string $src  Config file source.
+	 *
+	 * @return string
+	 */
+	protected function remove_variable( $name, $src ) {
+		// Each token as its ID (a single character for simple tokens), text and byte offset.
+		$tokens = array();
+		$offset = 0;
+		foreach ( token_get_all( $src ) as $token ) {
+			$text     = is_array( $token ) ? $token[1] : $token;
+			$tokens[] = array( is_array( $token ) ? $token[0] : $token, $text, $offset );
+			$offset  += strlen( $text );
+		}
+
+		$insignificant   = array( T_WHITESPACE, T_COMMENT, T_DOC_COMMENT );
+		$count           = count( $tokens );
+		$ranges          = array();
+		$statement_start = true;
+
+		for ( $i = 0; $i < $count; ++$i ) {
+			$id = $tokens[ $i ][0];
+			if ( in_array( $id, $insignificant, true ) ) {
+				continue;
+			}
+
+			$at_statement_start = $statement_start;
+			$statement_start    = in_array( $id, array( T_OPEN_TAG, ';', '{', '}' ), true );
+
+			if ( ! $at_statement_start || T_VARIABLE !== $id || '$' . $name !== $tokens[ $i ][1] ) {
+				continue;
+			}
+
+			// The variable must be followed by a plain assignment.
+			$next = $i + 1;
+			while ( $next < $count && in_array( $tokens[ $next ][0], $insignificant, true ) ) {
+				++$next;
+			}
+			if ( $next >= $count || '=' !== $tokens[ $next ][0] ) {
+				continue;
+			}
+
+			// Find the semicolon that ends the statement, outside any brackets in the value.
+			$end   = null;
+			$depth = 0;
+			for ( $j = $next + 1; $j < $count; ++$j ) {
+				$id = $tokens[ $j ][0];
+				if ( in_array( $id, array( '(', '[', '{', T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES ), true ) ) {
+					++$depth;
+				} elseif ( in_array( $id, array( ')', ']', '}' ), true ) ) {
+					--$depth;
+				} elseif ( ';' === $id && 0 === $depth ) {
+					$end = $j;
+					break;
+				} elseif ( T_CLOSE_TAG === $id ) {
+					break;
+				}
+			}
+			if ( null === $end ) {
+				continue;
+			}
+
+			$ranges[]        = $this->get_statement_removal_range( $tokens, $i, $end, $src );
+			$i               = $end;
+			$statement_start = true;
+		}
+
+		$contents = '';
+		$copied   = 0;
+		foreach ( $ranges as $range ) {
+			$start     = max( $range[0], $copied );
+			$contents .= substr( $src, $copied, $start - $copied );
+			$copied    = max( $range[1], $copied );
+		}
+
+		return $contents . substr( $src, $copied );
+	}
+
+	/**
+	 * Gets the byte range to remove for a statement, along with the comment and line break that follow it.
+	 *
+	 * @param array<int, array{0: int|string, 1: string, 2: int}> $tokens Tokens with their offsets.
+	 * @param int                                                 $first  Index of the first token of the statement.
+	 * @param int                                                 $last   Index of the semicolon that ends the statement.
+	 * @param string                                              $src    Config file source.
+	 *
+	 * @return array{0: int, 1: int} Start and end offset.
+	 */
+	protected function get_statement_removal_range( array $tokens, $first, $last, $src ) {
+		$start         = $tokens[ $first ][2];
+		$statement_end = $tokens[ $last ][2] + 1;
+
+		$line_start    = strrpos( substr( $src, 0, $start ), "\n" );
+		$line_start    = false === $line_start ? 0 : $line_start + 1;
+		$starts_line   = '' === trim( substr( $src, $line_start, $start - $line_start ), " \t" );
+		$code_follows  = false;
+		$line_end      = strlen( $src ); // Where the rest of the line ends, before the line break.
+		$next_line     = strlen( $src ); // Where the next line starts.
+		$count         = count( $tokens );
+		$after_spacing = $statement_end;
+
+		for ( $i = $last + 1; $i < $count; ++$i ) {
+			list( $id, $text, $offset ) = $tokens[ $i ];
+
+			if ( T_WHITESPACE === $id || T_COMMENT === $id || T_DOC_COMMENT === $id ) {
+				$newline = strpos( $text, "\n" );
+				if ( false === $newline ) {
+					if ( T_WHITESPACE === $id && $i === $last + 1 ) {
+						$after_spacing = $offset + strlen( $text );
+					}
+					continue;
+				}
+
+				if ( T_WHITESPACE === $id ) {
+					$line_end  = $offset;
+					$next_line = $offset + $newline + 1;
+					break;
+				}
+
+				// Before PHP 8.0, a `//` or `#` comment includes the line break that ends it.
+				if ( strlen( $text ) - 1 === $newline && ( '#' === $text[0] || '//' === substr( $text, 0, 2 ) ) ) {
+					$line_end  = $offset + $newline;
+					$next_line = $offset + $newline + 1;
+					break;
+				}
+			}
+
+			// Code, or a block comment that spans lines, follows on the same line.
+			$code_follows = true;
+			break;
+		}
+
+		if ( $code_follows ) {
+			// Leave the rest of the line as it is.
+			return array( $start, $after_spacing );
+		}
+
+		if ( $starts_line ) {
+			// Remove the whole line.
+			return array( $line_start, $next_line );
+		}
+
+		// Remove the statement, the trailing comment and the spacing before them, but keep the line break.
+		return array( strlen( rtrim( substr( $src, 0, $start ), " \t" ) ), $line_end );
 	}
 
 	/**
