@@ -292,9 +292,15 @@ class WPConfigTransformer {
 		}
 
 		$insignificant   = array( T_WHITESPACE, T_COMMENT, T_DOC_COMMENT );
+		$openers         = array( '(', '[', '{', T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES );
 		$count           = count( $tokens );
 		$ranges          = array();
 		$statement_start = true;
+
+		// From PHP 8.0, `#[` opens an attribute that a plain `]` closes. Before that, it starts a comment.
+		if ( defined( 'T_ATTRIBUTE' ) ) {
+			$openers[] = constant( 'T_ATTRIBUTE' );
+		}
 
 		for ( $i = 0; $i < $count; ++$i ) {
 			$id = $tokens[ $i ][0];
@@ -323,7 +329,7 @@ class WPConfigTransformer {
 			$depth = 0;
 			for ( $j = $next + 1; $j < $count; ++$j ) {
 				$id = $tokens[ $j ][0];
-				if ( in_array( $id, array( '(', '[', '{', T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES ), true ) ) {
+				if ( in_array( $id, $openers, true ) ) {
 					++$depth;
 				} elseif ( in_array( $id, array( ')', ']', '}' ), true ) ) {
 					--$depth;

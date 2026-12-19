@@ -92,6 +92,11 @@ class RemoveVariableTest extends TestCase {
 				"<?php\n\$table_prefix = 'old_'; // first\ndefine( 'WP_DEBUG', false );\n\$table_prefix = 'wp_';\n",
 				"<?php\ndefine( 'WP_DEBUG', false );\n",
 			),
+			'closure with an attribute'         => array(
+				'fn',
+				"<?php\n\$fn = #[Attr]\nfunction () { return 2; };\ndefine( 'WP_DEBUG', false );\n",
+				"<?php\ndefine( 'WP_DEBUG', false );\n",
+			),
 			'compound assignment'               => array(
 				'table_prefix',
 				"<?php\n\$table_prefix = 'wp_';\n\$table_prefix .= 'site_'; // keep\n",
