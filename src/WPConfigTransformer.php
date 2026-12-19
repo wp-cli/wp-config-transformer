@@ -291,16 +291,26 @@ class WPConfigTransformer {
 			$offset  += strlen( $text );
 		}
 
-		$insignificant   = array( T_WHITESPACE, T_COMMENT, T_DOC_COMMENT );
-		$openers         = array( '(', '[', '{', T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES );
-		$count           = count( $tokens );
-		$ranges          = array();
-		$statement_start = true;
+		$insignificant    = array( T_WHITESPACE, T_COMMENT, T_DOC_COMMENT );
+		$openers          = array( '(', '[', '{', T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES );
+		$group_openers    = array( '(', '[' );
+		$brace_openers    = array( '{', T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES );
+		$control_keywords = array( T_IF, T_ELSEIF, T_WHILE, T_FOR, T_FOREACH, T_SWITCH );
+		$count            = count( $tokens );
+		$ranges           = array();
 
 		// From PHP 8.0, `#[` opens an attribute that a plain `]` closes. Before that, it starts a comment.
 		if ( defined( 'T_ATTRIBUTE' ) ) {
-			$openers[] = constant( 'T_ATTRIBUTE' );
+			$openers[]       = constant( 'T_ATTRIBUTE' );
+			$group_openers[] = constant( 'T_ATTRIBUTE' );
 		}
+
+		$statement_start  = true;    // Whether the next significant token starts a statement.
+		$after_header     = false;   // Whether the previous significant token ends a control structure header, or is `else`.
+		$previous         = null;    // ID of the previous significant token.
+		$groups           = array(); // For each open parenthesis or bracket, whether it encloses a control structure header.
+		$braces           = array(); // For each open curly brace, whether it encloses a function body.
+		$function_pending = false;   // Whether a function declaration has started, but not its body.
 
 		for ( $i = 0; $i < $count; ++$i ) {
 			$id = $tokens[ $i ][0];
@@ -309,9 +319,33 @@ class WPConfigTransformer {
 			}
 
 			$at_statement_start = $statement_start;
-			$statement_start    = in_array( $id, array( T_OPEN_TAG, ';', '{', '}' ), true );
+			$closes_header      = false;
 
-			if ( ! $at_statement_start || T_VARIABLE !== $id || '$' . $name !== $tokens[ $i ][1] ) {
+			if ( in_array( $id, $group_openers, true ) ) {
+				$groups[] = '(' === $id && in_array( $previous, $control_keywords, true );
+			} elseif ( ')' === $id || ']' === $id ) {
+				$closes_header = true === array_pop( $groups );
+			} elseif ( in_array( $id, $brace_openers, true ) ) {
+				$braces[]         = $function_pending;
+				$function_pending = false;
+			} elseif ( '}' === $id ) {
+				array_pop( $braces );
+			} elseif ( T_FUNCTION === $id ) {
+				$function_pending = true;
+			} elseif ( ';' === $id && empty( $groups ) ) {
+				// An abstract or interface method has no body.
+				$function_pending = false;
+			}
+
+			// A semicolon in a `for` header does not end a statement. The colon after
+			// a control structure header or `else` starts a block in alternative syntax.
+			$ends_statement  = ( ';' === $id && empty( $groups ) ) || ( ':' === $id && $after_header );
+			$statement_start = $ends_statement || in_array( $id, array( T_OPEN_TAG, '{', '}' ), true );
+			$after_header    = $closes_header || T_ELSE === $id;
+			$previous        = $id;
+
+			// An assignment in a function body sets a local variable, not the config.
+			if ( ! $at_statement_start || T_VARIABLE !== $id || '$' . $name !== $tokens[ $i ][1] || in_array( true, $braces, true ) ) {
 				continue;
 			}
 
@@ -347,6 +381,8 @@ class WPConfigTransformer {
 			$ranges[]        = $this->get_statement_removal_range( $tokens, $i, $end, $src );
 			$i               = $end;
 			$statement_start = true;
+			$after_header    = false;
+			$previous        = ';';
 		}
 
 		$contents = '';

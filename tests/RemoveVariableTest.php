@@ -97,6 +97,26 @@ class RemoveVariableTest extends TestCase {
 				"<?php\n\$fn = #[Attr]\nfunction () { return 2; };\ndefine( 'WP_DEBUG', false );\n",
 				"<?php\ndefine( 'WP_DEBUG', false );\n",
 			),
+			'assignment in a for header'        => array(
+				'table_prefix',
+				"<?php\nfor ( \$i = 0; \$table_prefix = 'old_'; \$i++ ) { break; }\n\$table_prefix = 'wp_';\n",
+				"<?php\nfor ( \$i = 0; \$table_prefix = 'old_'; \$i++ ) { break; }\n",
+			),
+			'alternative syntax blocks'         => array(
+				'table_prefix',
+				"<?php\nif ( defined( 'MULTISITE' ) ):\n\t\$table_prefix = 'ms_';\nelse:\n\t\$table_prefix = 'wp_'; // default\nendif;\ndefine( 'WP_DEBUG', false );\n",
+				"<?php\nif ( defined( 'MULTISITE' ) ):\nelse:\nendif;\ndefine( 'WP_DEBUG', false );\n",
+			),
+			'if without braces'                 => array(
+				'table_prefix',
+				"<?php\nif ( true ) \$table_prefix = 'old_';\n\$table_prefix = 'wp_';\ndefine( 'WP_DEBUG', false );\n",
+				"<?php\nif ( true ) \$table_prefix = 'old_';\ndefine( 'WP_DEBUG', false );\n",
+			),
+			'local variable in a function'      => array(
+				'table_prefix',
+				"<?php\n\$table_prefix = 'wp_';\nfunction get_prefix() { \$table_prefix = 'x_'; return \$table_prefix; }\n",
+				"<?php\nfunction get_prefix() { \$table_prefix = 'x_'; return \$table_prefix; }\n",
+			),
 			'compound assignment'               => array(
 				'table_prefix',
 				"<?php\n\$table_prefix = 'wp_';\n\$table_prefix .= 'site_'; // keep\n",
