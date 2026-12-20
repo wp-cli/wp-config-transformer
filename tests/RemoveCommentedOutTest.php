@@ -73,6 +73,18 @@ class RemoveCommentedOutTest extends TestCase {
 				"<?php\n/* Debugging. */ define( 'WP_DEBUG', true );\ndefine( 'FORCE_SSL_ADMIN', true );\n",
 				"<?php\n/* Debugging. */ define( 'FORCE_SSL_ADMIN', true );\n",
 			),
+			'after an opening brace'       => array(
+				'constant',
+				'WP_DEBUG',
+				"<?php\nif ( true ) { define( 'WP_DEBUG', true ); }\ndefine( 'WP_DEBUG', false );\n",
+				"<?php\nif ( true ) { }\n",
+			),
+			'after a closing brace'        => array(
+				'constant',
+				'WP_DEBUG',
+				"<?php\nif ( false ) {} define( 'WP_DEBUG', true );\ndefine( 'FORCE_SSL_ADMIN', true );\ndefine( 'WP_DEBUG', false );\n",
+				"<?php\nif ( false ) {} define( 'FORCE_SSL_ADMIN', true );\n",
+			),
 		);
 	}
 
