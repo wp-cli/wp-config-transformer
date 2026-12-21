@@ -208,7 +208,7 @@ class UpdateTest extends TestCase {
 		);
 		$this->assertTrue( self::$config_transformer->exists( 'constant', $name ), $name );
 		$this->assertTrue( self::$config_transformer->update( 'constant', $name, $value ), $name );
-		$this->assertEquals( "'" . $value . "'", self::$config_transformer->get_value( 'constant', $name ) );
+		$this->assertEquals( var_export( $value, true ), self::$config_transformer->get_value( 'constant', $name ) );
 	}
 
 	/**
