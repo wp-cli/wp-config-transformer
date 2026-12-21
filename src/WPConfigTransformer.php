@@ -231,9 +231,13 @@ class WPConfigTransformer {
 			$new_src      = implode( '', $new_parts );
 		}
 
-		$contents = (string) preg_replace(
+		// Use a callback so backslashes and `$` in the new source are not read as references.
+		$replacement = trim( $new_src );
+		$contents    = (string) preg_replace_callback(
 			sprintf( '/(?<=^|;|<\?php\s|<\?\s)(\s*?)%s/m', preg_quote( trim( $old_src ), '/' ) ),
-			'$1' . str_replace( '$', '\$', trim( $new_src ) ),
+			static function ( $matches ) use ( $replacement ) {
+				return $matches[1] . $replacement;
+			},
 			$this->wp_config_src
 		);
 
