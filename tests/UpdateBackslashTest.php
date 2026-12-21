@@ -37,6 +37,9 @@ class UpdateBackslashTest extends TestCase {
 		);
 	}
 
+	/**
+	 * @dataProvider updateBackslashProvider
+	 */
 	#[DataProvider( 'updateBackslashProvider' )] // phpcs:ignore PHPCompatibility.Attributes.NewAttributes.PHPUnitAttributeFound
 	public function testUpdateKeepsBackslashes( string $type, string $name, string $statement, string $value ): void {
 		file_put_contents( self::$test_config_path, "<?php\n{$statement}\n" );
