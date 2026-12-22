@@ -37,6 +37,7 @@ class WPConfigTransformer {
 	 * @throws Exception If the wp-config.php file is not writable.
 	 *
 	 * @param string $wp_config_path Path to a wp-config.php file.
+	 * @param bool   $read_only      (optional) Whether to open the file in read-only mode.
 	 */
 	public function __construct( $wp_config_path, $read_only = false ) {
 		$basename = basename( $wp_config_path );

@@ -194,7 +194,7 @@ class UpdateTest extends TestCase {
 	 * @dataProvider constantValueEscapedCorrectlyProvider
 	 */
 	#[DataProvider( 'constantValueEscapedCorrectlyProvider' )] // phpcs:ignore PHPCompatibility.Attributes.NewAttributes.PHPUnitAttributeFound
-	public function testConstantValueEscapedCorrectly( $value ): void {
+	public function testConstantValueEscapedCorrectly( string $value ): void {
 		$name = 'TEST_CONST_VALUE_ESCAPED';
 		self::$config_transformer->update(
 			'constant',
@@ -299,6 +299,8 @@ class UpdateTest extends TestCase {
 
 	/**
 	 * @dataProvider nonStringProvider
+	 *
+	 * @param mixed $value Non-string config value.
 	 */
 	#[DataProvider( 'nonStringProvider' )] // phpcs:ignore PHPCompatibility.Attributes.NewAttributes.PHPUnitAttributeFound
 	public function testConstantNonString( $value ): void {
@@ -317,11 +319,14 @@ class UpdateTest extends TestCase {
 			),
 			$name
 		);
+		// @phpstan-ignore argument.type (intentionally passing a non-string to test rejection)
 		self::$config_transformer->update( 'constant', $name, $value );
 	}
 
 	/**
 	 * @dataProvider nonStringProvider
+	 *
+	 * @param mixed $value Non-string config value.
 	 */
 	#[DataProvider( 'nonStringProvider' )] // phpcs:ignore PHPCompatibility.Attributes.NewAttributes.PHPUnitAttributeFound
 	public function testVariableNonString( $value ): void {
@@ -340,6 +345,7 @@ class UpdateTest extends TestCase {
 			),
 			"\${$name}"
 		);
+		// @phpstan-ignore argument.type (intentionally passing a non-string to test rejection)
 		self::$config_transformer->update( 'variable', $name, $value );
 	}
 

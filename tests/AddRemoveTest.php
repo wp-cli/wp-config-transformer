@@ -203,7 +203,7 @@ class AddRemoveTest extends TestCase {
 	 * @dataProvider invalidNameProvider
 	 */
 	#[DataProvider( 'invalidNameProvider' )] // phpcs:ignore PHPCompatibility.Attributes.NewAttributes.PHPUnitAttributeFound
-	public function testAddConstantInvalidName( $name ): void {
+	public function testAddConstantInvalidName( string $name ): void {
 		$this->expectException( Exception::class );
 		$this->expectExceptionMessage( 'Config name must be a valid PHP identifier.' );
 		self::$config_transformer->add( 'constant', $name, 'foo' );
@@ -213,7 +213,7 @@ class AddRemoveTest extends TestCase {
 	 * @dataProvider invalidNameProvider
 	 */
 	#[DataProvider( 'invalidNameProvider' )] // phpcs:ignore PHPCompatibility.Attributes.NewAttributes.PHPUnitAttributeFound
-	public function testAddVariableInvalidName( $name ): void {
+	public function testAddVariableInvalidName( string $name ): void {
 		$this->expectException( Exception::class );
 		$this->expectExceptionMessage( 'Config name must be a valid PHP identifier.' );
 		self::$config_transformer->add( 'variable', $name, 'foo' );
@@ -223,7 +223,7 @@ class AddRemoveTest extends TestCase {
 	 * @dataProvider invalidNameProvider
 	 */
 	#[DataProvider( 'invalidNameProvider' )] // phpcs:ignore PHPCompatibility.Attributes.NewAttributes.PHPUnitAttributeFound
-	public function testUpdateInvalidName( $name ): void {
+	public function testUpdateInvalidName( string $name ): void {
 		$this->expectException( Exception::class );
 		$this->expectExceptionMessage( 'Config name must be a valid PHP identifier.' );
 		self::$config_transformer->update( 'constant', $name, 'foo' );
@@ -231,11 +231,14 @@ class AddRemoveTest extends TestCase {
 
 	/**
 	 * @dataProvider nonStringProvider
+	 *
+	 * @param mixed $name Non-string config name.
 	 */
 	#[DataProvider( 'nonStringProvider' )] // phpcs:ignore PHPCompatibility.Attributes.NewAttributes.PHPUnitAttributeFound
 	public function testAddConstantNonStringName( $name ): void {
 		$this->expectException( Exception::class );
 		$this->expectExceptionMessage( 'Config name must be a valid PHP identifier.' );
+		// @phpstan-ignore argument.type (intentionally passing a non-string to test rejection)
 		self::$config_transformer->add( 'constant', $name, 'foo' );
 	}
 
@@ -284,21 +287,27 @@ class AddRemoveTest extends TestCase {
 
 	/**
 	 * @dataProvider nonStringProvider
+	 *
+	 * @param mixed $value Non-string config value.
 	 */
 	#[DataProvider( 'nonStringProvider' )] // phpcs:ignore PHPCompatibility.Attributes.NewAttributes.PHPUnitAttributeFound
 	public function testAddConstantNonString( $value ): void {
 		$this->expectException( Exception::class );
 		$this->expectExceptionMessage( 'Config value must be a string.' );
+		// @phpstan-ignore argument.type (intentionally passing a non-string to test rejection)
 		self::$config_transformer->add( 'constant', 'TEST_CONST_ADD_NON_STRING', $value );
 	}
 
 	/**
 	 * @dataProvider nonStringProvider
+	 *
+	 * @param mixed $value Non-string config value.
 	 */
 	#[DataProvider( 'nonStringProvider' )] // phpcs:ignore PHPCompatibility.Attributes.NewAttributes.PHPUnitAttributeFound
 	public function testAddVariableNonString( $value ): void {
 		$this->expectException( Exception::class );
 		$this->expectExceptionMessage( 'Config value must be a string.' );
+		// @phpstan-ignore argument.type (intentionally passing a non-string to test rejection)
 		self::$config_transformer->add( 'variable', 'test_var_add_non_string', $value );
 	}
 
