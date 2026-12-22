@@ -443,17 +443,17 @@ class UpdateTest extends TestCase {
 			$this->assertEquals( $data, ${$name}, "\${$name}" );
 		}
 
-		foreach ( self::$string_data as $d => $data ) {
+		foreach ( self::$string_data as $s => $string_value ) {
 			// String Constants
-			$name = "TEST_CONST_UPDATE_STRING_{$d}";
+			$name = "TEST_CONST_UPDATE_STRING_{$s}";
 			$this->assertTrue( defined( $name ), $name );
 			$this->assertNotSame( 'oldvalue', constant( $name ), $name );
-			$this->assertEquals( $data, constant( $name ), $name );
+			$this->assertEquals( $string_value, constant( $name ), $name );
 			// String Variables
-			$name = "test_var_update_string_{$d}";
+			$name = "test_var_update_string_{$s}";
 			$this->assertTrue( ( isset( ${$name} ) || is_null( ${$name} ) ), "\${$name}" );
 			$this->assertNotSame( 'oldvalue', ${$name}, "\${$name}" );
-			$this->assertEquals( $data, ${$name}, "\${$name}" );
+			$this->assertEquals( $string_value, ${$name}, "\${$name}" );
 		}
 
 		$this->assertTrue( defined( 'TEST_CONST_UPDATE_ADD_MISSING' ), 'TEST_CONST_UPDATE_ADD_MISSING' );
