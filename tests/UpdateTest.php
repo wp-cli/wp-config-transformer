@@ -208,7 +208,7 @@ class UpdateTest extends TestCase {
 		);
 		$this->assertTrue( self::$config_transformer->exists( 'constant', $name ), $name );
 		$this->assertTrue( self::$config_transformer->update( 'constant', $name, $value ), $name );
-		$this->assertEquals( var_export( $value, true ), self::$config_transformer->get_value( 'constant', $name ) );
+		$this->assertSame( var_export( $value, true ), self::$config_transformer->get_value( 'constant', $name ) );
 	}
 
 	/**
@@ -255,7 +255,7 @@ class UpdateTest extends TestCase {
 		);
 		$this->assertTrue( self::$config_transformer->exists( 'constant', $name ), $name );
 		$this->assertTrue( self::$config_transformer->update( 'constant', $name, 'baz' ), $name );
-		$this->assertEquals( "'baz'", self::$config_transformer->get_value( 'constant', $name ), $name );
+		$this->assertSame( "'baz'", self::$config_transformer->get_value( 'constant', $name ), $name );
 	}
 
 	public function testVariableUpdateStringContainingClosingStatementChars(): void {
@@ -275,7 +275,7 @@ class UpdateTest extends TestCase {
 		);
 		$this->assertTrue( self::$config_transformer->exists( 'variable', $name ), "\${$name}" );
 		$this->assertTrue( self::$config_transformer->update( 'variable', $name, 'baz' ), "\${$name}" );
-		$this->assertEquals( "'baz'", self::$config_transformer->get_value( 'variable', $name ), "\${$name}" );
+		$this->assertSame( "'baz'", self::$config_transformer->get_value( 'variable', $name ), "\${$name}" );
 	}
 
 	public function testVariableNoAddIfMissing(): void {
@@ -306,7 +306,7 @@ class UpdateTest extends TestCase {
 	public function testConstantNonString( $value ): void {
 		$this->expectException( Exception::class );
 		$this->expectExceptionMessage( 'Config value must be a string.' );
-		$name = 'TEST_CONST_UPDATE_NON_STRING_' . $this->dataName();
+		$name = 'TEST_CONST_UPDATE_NON_STRING_' . strtolower( gettype( $value ) );
 		$this->assertTrue(
 			self::$config_transformer->add(
 				'constant',
@@ -332,7 +332,7 @@ class UpdateTest extends TestCase {
 	public function testVariableNonString( $value ): void {
 		$this->expectException( Exception::class );
 		$this->expectExceptionMessage( 'Config value must be a string.' );
-		$name = 'test_var_update_non_string_' . $this->dataName();
+		$name = 'test_var_update_non_string_' . strtolower( gettype( $value ) );
 		$this->assertTrue(
 			self::$config_transformer->add(
 				'variable',

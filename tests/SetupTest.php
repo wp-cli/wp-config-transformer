@@ -7,14 +7,14 @@ class SetupTest extends TestCase {
 	public function testFileMissing(): void {
 		$this->expectException( Exception::class );
 		$this->expectExceptionMessage( 'wp-config-missing.php does not exist.' );
-		$config_transformer = new WPConfigTransformer( __DIR__ . '/fixtures/wp-config-missing.php' );
+		new WPConfigTransformer( __DIR__ . '/fixtures/wp-config-missing.php' );
 	}
 
 	public function testFileNotWritable(): void {
 		$this->expectException( Exception::class );
 		$this->expectExceptionMessage( 'wp-config-not-writable.php is not writable.' );
 		chmod( __DIR__ . '/fixtures/wp-config-not-writable.php', 0444 );
-		$config_transformer = new WPConfigTransformer( __DIR__ . '/fixtures/wp-config-not-writable.php' );
+		new WPConfigTransformer( __DIR__ . '/fixtures/wp-config-not-writable.php' );
 	}
 
 	/**
@@ -22,7 +22,7 @@ class SetupTest extends TestCase {
 	 */
 	public function testFileNotWritableReadOnly(): void {
 		chmod( __DIR__ . '/fixtures/wp-config-not-writable.php', 0444 );
-		$config_transformer = new WPConfigTransformer( __DIR__ . '/fixtures/wp-config-not-writable.php', true );
+		new WPConfigTransformer( __DIR__ . '/fixtures/wp-config-not-writable.php', true );
 	}
 
 	public function testFileEmpty(): void {

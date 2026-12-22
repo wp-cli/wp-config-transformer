@@ -213,7 +213,11 @@ class WPConfigTransformer {
 		$normalize = (bool) $normalize;
 
 		if ( ! $this->exists( $type, $name ) ) {
-			return ( $add ) ? $this->add( $type, $name, $value, $options ) : false;
+			if ( ! $add ) {
+				return false;
+			}
+			unset( $options['add'], $options['normalize'] );
+			return $this->add( $type, $name, $value, $options );
 		}
 
 		$old_src   = $this->wp_configs[ $type ][ $name ]['src'];
