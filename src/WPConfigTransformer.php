@@ -37,6 +37,7 @@ class WPConfigTransformer {
 	 * @throws Exception If the wp-config.php file is not writable.
 	 *
 	 * @param string $wp_config_path Path to a wp-config.php file.
+	 * @param bool   $read_only      (optional) Whether to skip the constructor's writability check. Does not prevent `add()`, `update()`, or `remove()` from writing to a writable file.
 	 */
 	public function __construct( $wp_config_path, $read_only = false ) {
 		$basename = basename( $wp_config_path );
@@ -212,7 +213,11 @@ class WPConfigTransformer {
 		$normalize = (bool) $normalize;
 
 		if ( ! $this->exists( $type, $name ) ) {
-			return ( $add ) ? $this->add( $type, $name, $value, $options ) : false;
+			if ( ! $add ) {
+				return false;
+			}
+			unset( $options['add'], $options['normalize'] );
+			return $this->add( $type, $name, $value, $options );
 		}
 
 		$old_src   = $this->wp_configs[ $type ][ $name ]['src'];
