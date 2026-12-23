@@ -46,7 +46,7 @@ class ConcatenationTest extends TestCase {
 	 * @dataProvider existsProvider
 	 */
 	#[DataProvider( 'existsProvider' )] // phpcs:ignore PHPCompatibility.Attributes.NewAttributes.PHPUnitAttributeFound
-	public function testExists( $type, $name ): void {
+	public function testExists( string $type, string $name ): void {
 		$label = ( 'variable' === $type ) ? "\${$name}" : $name;
 		$this->assertTrue( self::$config_transformer->exists( $type, $name ), "{$label} should be found" );
 	}
@@ -70,7 +70,7 @@ class ConcatenationTest extends TestCase {
 	 * @dataProvider getValueProvider
 	 */
 	#[DataProvider( 'getValueProvider' )] // phpcs:ignore PHPCompatibility.Attributes.NewAttributes.PHPUnitAttributeFound
-	public function testGetValue( $type, $name, $expected ): void {
+	public function testGetValue( string $type, string $name, string $expected ): void {
 		// Normalize line endings — get_value() does not normalize, so on
 		// Windows the returned value will contain \r\n from the fixture file.
 		$value = self::$config_transformer->get_value( $type, $name );
