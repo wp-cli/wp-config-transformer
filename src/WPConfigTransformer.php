@@ -262,35 +262,27 @@ class WPConfigTransformer {
 			return false;
 		}
 
-		if ( 'variable' === $type ) {
-			return $this->save( $this->remove_variable( $name, $this->wp_config_src ) );
-		}
-
-		$pattern = sprintf(
-			"/(?:defined\s*\(\s*['\"][^'\\\"]+['\"]\s*\)\s*(?:or|\|\|)\s*)?\bdefine\s*\(\s*['\"]%s['\"]\s*,\s*(('[^']*'|\"[^\"]*\")|\s*(?:[\s\S]*?))\s*\)\s*;\s*/mi",
-			preg_quote( $name, '/' )
-		);
-
-		$contents = (string) preg_replace( $pattern, '', $this->wp_config_src );
-
-		return $this->save( $contents );
+		return $this->save( $this->remove_config( $type, $name, $this->wp_config_src ) );
 	}
 
 	/**
-	 * Removes the assignments of a variable from the source.
+	 * Removes the definitions of a constant or assignments of a variable from the source.
 	 *
-	 * The assignments are found with the PHP tokenizer, so that a semicolon in a string
-	 * does not end a statement early, and a comment after a statement does not make
-	 * the removal run into the statements that follow it.
+	 * Statements are found with the PHP tokenizer, so copies inside comments or strings
+	 * are ignored, a semicolon or closing parenthesis in a string does not end a statement
+	 * early, and a comment after a statement does not make the removal run into the
+	 * statements that follow it.
 	 *
+	 * See: https://github.com/wp-cli/wp-config-transformer/issues/73
 	 * See: https://github.com/wp-cli/wp-config-transformer/issues/75
 	 *
-	 * @param string $name Variable name, without the leading dollar sign.
+	 * @param string $type Config type (constant or variable).
+	 * @param string $name Config name (for variables, without the leading dollar sign).
 	 * @param string $src  Config file source.
 	 *
 	 * @return string
 	 */
-	protected function remove_variable( $name, $src ) {
+	protected function remove_config( $type, $name, $src ) {
 		// Each token as its ID (a single character for simple tokens), text and byte offset.
 		$tokens = array();
 		$offset = 0;
@@ -306,12 +298,17 @@ class WPConfigTransformer {
 		$brace_openers    = array( '{', T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES );
 		$control_keywords = array( T_IF, T_ELSEIF, T_WHILE, T_FOR, T_FOREACH, T_SWITCH, T_DECLARE );
 		$count            = count( $tokens );
-		$ranges           = array();
+
+		/** @var array<int, array{0: int, 1: int}> $statements */
+		$statements = array();
 
 		// From PHP 8.0, `#[` opens an attribute that a plain `]` closes. Before that, it starts a comment.
 		if ( defined( 'T_ATTRIBUTE' ) ) {
-			$openers[]       = constant( 'T_ATTRIBUTE' );
-			$group_openers[] = constant( 'T_ATTRIBUTE' );
+			$attribute = constant( 'T_ATTRIBUTE' );
+			if ( is_int( $attribute ) ) {
+				$openers[]       = $attribute;
+				$group_openers[] = $attribute;
+			}
 		}
 
 		$statement_start  = true;    // Whether the next significant token starts a statement.
@@ -319,6 +316,7 @@ class WPConfigTransformer {
 		$previous         = null;    // ID of the previous significant token.
 		$groups           = array(); // For each open parenthesis or bracket, whether it encloses a control structure header.
 		$braces           = array(); // For each open curly brace, whether it encloses a function body.
+		$scopes           = array(); // Stack of open 'group' and 'brace' delimiters.
 		$function_pending = false;   // Whether a function declaration has started, but not its body.
 		$label_pending    = false;   // Whether a `case` or `default` label has started, but not its colon.
 		$ternaries        = 0;       // Number of `?` in the statement still waiting for their `:`.
@@ -334,16 +332,20 @@ class WPConfigTransformer {
 
 			if ( in_array( $id, $group_openers, true ) ) {
 				$groups[] = '(' === $id && in_array( $previous, $control_keywords, true );
+				$scopes[] = 'group';
 			} elseif ( ')' === $id || ']' === $id ) {
 				$closes_header = true === array_pop( $groups );
+				array_pop( $scopes );
 			} elseif ( in_array( $id, $brace_openers, true ) ) {
 				$braces[]         = $function_pending;
+				$scopes[]         = 'brace';
 				$function_pending = false;
 			} elseif ( '}' === $id ) {
 				array_pop( $braces );
+				array_pop( $scopes );
 			} elseif ( T_FUNCTION === $id ) {
 				$function_pending = true;
-			} elseif ( ';' === $id && empty( $groups ) ) {
+			} elseif ( ';' === $id && 'group' !== end( $scopes ) ) {
 				// An abstract or interface method has no body.
 				$function_pending = false;
 			}
@@ -361,8 +363,8 @@ class WPConfigTransformer {
 				$label_pending = true;
 			}
 
-			// A semicolon in a `for` header does not end a statement.
-			$ends_statement  = ( ';' === $id && empty( $groups ) ) || $block_colon;
+			// A semicolon in a `for` header does not end a statement, unlike one inside a nested brace block.
+			$ends_statement  = ( ';' === $id && 'group' !== end( $scopes ) ) || $block_colon;
 			$statement_start = $ends_statement || in_array( $id, array( T_OPEN_TAG, T_CLOSE_TAG, '{', '}' ), true );
 			$after_header    = $closes_header || T_ELSE === $id;
 			$previous        = $id;
@@ -372,54 +374,43 @@ class WPConfigTransformer {
 				$ternaries     = 0;
 			}
 
-			// An assignment in a function body sets a local variable, not the config.
-			if ( ! $at_statement_start || T_VARIABLE !== $id || '$' . $name !== $tokens[ $i ][1] || in_array( true, $braces, true ) ) {
+			if ( ! $at_statement_start ) {
 				continue;
 			}
 
-			// The variable must be followed by a plain assignment.
-			$next = $i + 1;
-			while ( $next < $count && in_array( $tokens[ $next ][0], $insignificant, true ) ) {
-				++$next;
-			}
-			if ( $next >= $count || '=' !== $tokens[ $next ][0] ) {
-				continue;
-			}
-
-			// Find the semicolon or close tag that ends the statement, outside any brackets in the value.
-			$end   = null;
-			$last  = $next; // The last significant token so far.
-			$depth = 0;
-			for ( $j = $next + 1; $j < $count; ++$j ) {
-				$id = $tokens[ $j ][0];
-				if ( in_array( $id, $openers, true ) ) {
-					++$depth;
-				} elseif ( in_array( $id, array( ')', ']', '}' ), true ) ) {
-					--$depth;
-					if ( $depth < 0 ) {
-						// The variable is inside an expression, such as an arm of a `match`.
-						break;
-					}
-				} elseif ( ';' === $id && 0 === $depth ) {
-					$end = $j;
-					break;
-				} elseif ( T_CLOSE_TAG === $id ) {
-					if ( 0 === $depth ) {
-						// The close tag ends the statement, but is not part of it.
-						$end = $last;
-					}
-					break;
+			if ( 'variable' === $type ) {
+				// An assignment in a function body sets a local variable, not the config.
+				if ( T_VARIABLE !== $id || '$' . $name !== $tokens[ $i ][1] || in_array( true, $braces, true ) ) {
+					continue;
 				}
 
-				if ( ! in_array( $id, $insignificant, true ) ) {
-					$last = $j;
+				$end = $this->match_variable_statement( $tokens, $i, $openers );
+			} else {
+				if ( T_STRING !== $id ) {
+					continue;
 				}
+
+				$end = $this->match_constant_statement( $tokens, $i, $name, $openers );
 			}
+
 			if ( null === $end ) {
 				continue;
 			}
 
-			$ranges[]        = $this->get_statement_removal_range( $tokens, $i, $end, $src );
+			// Merge adjacent matches on the same line so a line holding only removed statements is dropped cleanly.
+			$first = $i;
+			$prev  = array_pop( $statements );
+			if ( null !== $prev ) {
+				$prev_offset = $tokens[ $prev[1] ][2] + strlen( $tokens[ $prev[1] ][1] );
+				$between     = substr( $src, $prev_offset, $tokens[ $i ][2] - $prev_offset );
+				if ( '' === trim( $between, " \t" ) ) {
+					$first = $prev[0];
+				} else {
+					$statements[] = $prev;
+				}
+			}
+			$statements[] = array( $first, $end );
+
 			$i               = $end;
 			$statement_start = true;
 			$after_header    = false;
@@ -428,13 +419,173 @@ class WPConfigTransformer {
 
 		$contents = '';
 		$copied   = 0;
-		foreach ( $ranges as $range ) {
+		foreach ( $statements as $statement ) {
+			$range     = $this->get_statement_removal_range( $tokens, $statement[0], $statement[1], $src );
 			$start     = max( $range[0], $copied );
 			$contents .= substr( $src, $copied, $start - $copied );
 			$copied    = max( $range[1], $copied );
 		}
 
 		return $contents . substr( $src, $copied );
+	}
+
+	/**
+	 * Finds the closing token of a plain variable assignment statement starting at a given token.
+	 *
+	 * @param array<int, array{0: int|string, 1: string, 2: int}> $tokens  Tokens with their offsets.
+	 * @param int                                                 $start   Index of the variable token.
+	 * @param array<int, int|string>                              $openers Token IDs that open a bracketed group.
+	 *
+	 * @return int|null Index of the last token of the statement, or null if it does not match.
+	 */
+	protected function match_variable_statement( array $tokens, $start, array $openers ) {
+		// The variable must be followed by a plain assignment.
+		$next = $this->next_significant_token( $tokens, $start + 1 );
+		if ( null === $next || '=' !== $tokens[ $next ][0] ) {
+			return null;
+		}
+
+		// Find the semicolon or close tag that ends the statement, outside any brackets in the value.
+		$insignificant = array( T_WHITESPACE, T_COMMENT, T_DOC_COMMENT );
+		$count         = count( $tokens );
+		$last          = $next; // The last significant token so far.
+		$depth         = 0;
+		for ( $j = $next + 1; $j < $count; ++$j ) {
+			$token_id = $tokens[ $j ][0];
+			if ( in_array( $token_id, $openers, true ) ) {
+				++$depth;
+			} elseif ( in_array( $token_id, array( ')', ']', '}' ), true ) ) {
+				--$depth;
+				if ( $depth < 0 ) {
+					// The variable is inside an expression, such as an arm of a `match`.
+					return null;
+				}
+			} elseif ( ';' === $token_id && 0 === $depth ) {
+				return $j;
+			} elseif ( T_CLOSE_TAG === $token_id ) {
+				// The close tag ends the statement, but is not part of it.
+				return 0 === $depth ? $last : null;
+			}
+
+			if ( ! in_array( $token_id, $insignificant, true ) ) {
+				$last = $j;
+			}
+		}
+
+		return null;
+	}
+
+	/**
+	 * Finds the closing token of a constant definition statement starting at a given token.
+	 *
+	 * Matches `define( 'NAME', ... )` with an optional leading `defined( '...' ) or` / `||` guard,
+	 * terminated by a semicolon or PHP close tag.
+	 *
+	 * @param array<int, array{0: int|string, 1: string, 2: int}> $tokens  Tokens with their offsets.
+	 * @param int                                                 $start   Index of the first token of the statement.
+	 * @param string                                              $name    Constant name.
+	 * @param array<int, int|string>                              $openers Token IDs that open a bracketed group.
+	 *
+	 * @return int|null Index of the last token of the statement, or null if it does not match.
+	 */
+	protected function match_constant_statement( array $tokens, $start, $name, array $openers ) {
+		$pos = $start;
+
+		if ( T_STRING === $tokens[ $pos ][0] && 0 === strcasecmp( 'defined', $tokens[ $pos ][1] ) ) {
+			$open  = $this->next_significant_token( $tokens, $pos + 1 );
+			$guard = null !== $open && '(' === $tokens[ $open ][0] ? $this->next_significant_token( $tokens, $open + 1 ) : null;
+			$close = null !== $guard && T_CONSTANT_ENCAPSED_STRING === $tokens[ $guard ][0] ? $this->next_significant_token( $tokens, $guard + 1 ) : null;
+			$op    = null !== $close && ')' === $tokens[ $close ][0] ? $this->next_significant_token( $tokens, $close + 1 ) : null;
+			$next  = null !== $op && in_array( $tokens[ $op ][0], array( T_LOGICAL_OR, T_BOOLEAN_OR ), true ) ? $this->next_significant_token( $tokens, $op + 1 ) : null;
+
+			if ( null === $next ) {
+				return null;
+			}
+
+			$pos = $next;
+		}
+
+		if ( T_STRING !== $tokens[ $pos ][0] || 0 !== strcasecmp( 'define', $tokens[ $pos ][1] ) ) {
+			return null;
+		}
+
+		$open = $this->next_significant_token( $tokens, $pos + 1 );
+		if ( null === $open || '(' !== $tokens[ $open ][0] ) {
+			return null;
+		}
+
+		$name_token = $this->next_significant_token( $tokens, $open + 1 );
+		if ( null === $name_token || T_CONSTANT_ENCAPSED_STRING !== $tokens[ $name_token ][0] ) {
+			return null;
+		}
+
+		$literal = $tokens[ $name_token ][1];
+		if ( "'" . $name . "'" !== $literal && '"' . $name . '"' !== $literal ) {
+			return null;
+		}
+
+		$comma = $this->next_significant_token( $tokens, $name_token + 1 );
+		if ( null === $comma || ',' !== $tokens[ $comma ][0] ) {
+			return null;
+		}
+
+		$count = count( $tokens );
+		$depth = 1;
+		$close = null;
+		for ( $j = $comma + 1; $j < $count; ++$j ) {
+			$token_id = $tokens[ $j ][0];
+			if ( in_array( $token_id, $openers, true ) ) {
+				++$depth;
+			} elseif ( in_array( $token_id, array( ')', ']', '}' ), true ) ) {
+				--$depth;
+				if ( 0 === $depth ) {
+					if ( ')' === $token_id ) {
+						$close = $j;
+					}
+					break;
+				}
+			} elseif ( T_CLOSE_TAG === $token_id ) {
+				break;
+			}
+		}
+
+		if ( null === $close ) {
+			return null;
+		}
+
+		$after = $this->next_significant_token( $tokens, $close + 1 );
+		if ( null === $after ) {
+			return null;
+		}
+
+		if ( ';' === $tokens[ $after ][0] ) {
+			return $after;
+		}
+
+		if ( T_CLOSE_TAG === $tokens[ $after ][0] ) {
+			// The close tag ends the statement, but is not part of it.
+			return $close;
+		}
+
+		return null;
+	}
+
+	/**
+	 * Finds the next token at or after the given index that is not whitespace or a comment.
+	 *
+	 * @param array<int, array{0: int|string, 1: string, 2: int}> $tokens Tokens with their offsets.
+	 * @param int                                                 $index  Index to start searching from.
+	 *
+	 * @return int|null Index of the next significant token, or null if none remains.
+	 */
+	protected function next_significant_token( array $tokens, $index ) {
+		$insignificant = array( T_WHITESPACE, T_COMMENT, T_DOC_COMMENT );
+		$count         = count( $tokens );
+		while ( $index < $count && in_array( $tokens[ $index ][0], $insignificant, true ) ) {
+			++$index;
+		}
+
+		return $index < $count ? $index : null;
 	}
 
 	/**
