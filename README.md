@@ -130,9 +130,7 @@ $config_transformer->update( 'constant', 'FOO', 'bar', array( 'add' => false ) )
 
 ### Parsing configs
 
-Constants: https://regex101.com/r/6AeNGP/4
-
-Variables: https://regex101.com/r/cSLZZz/4
+Configs are parsed with PHP's tokenizer (`token_get_all()`), so comments, string literals, and inline HTML are ignored. `exists()`, `get_value()`, `update()`, and `remove()` share the same statement scanner, which recognizes multiple definitions on one line, inline blocks (`{ ... }`), alternative-syntax and `switch` colons (`if:`, `else:`, `case:`, `default:`, `declare:`), `defined( '...' ) or` / `||` guards, and statements terminated by `?>`.
 
 ### Editing in place
 
@@ -140,10 +138,8 @@ Due to the unsemantic nature of the `wp-config.php` file, and PHP's loose syntax
 
 To achieve this, the following steps are performed:
 
-1. A PHP block containing a config is split into distinct parts.
-2. Only the part containing the config value is targeted for replacement.
-3. The parts are reassembled with the new value in place.
-4. The old PHP block is replaced with the new PHP block.
+1. The config statement and its value are located with exact byte offsets from the token stream.
+2. Only the value slice is replaced with the new value (or the full statement when `normalize` is `true`).
 
 Consider the following horrifically-valid PHP block, that also happens to be using the optional (and rare) 3rd argument for constant case-sensitivity:
 
@@ -191,38 +187,10 @@ Of course the exception to this is if you are using the `add => false` option, i
 
 ### Known issues
 
-1. Regex will only match one config definition per line.
-
-**CORRECT**
-```php
-define( 'WP_DEBUG', true );
-define( 'WP_SCRIPT_DEBUG', true );
-$table_prefix = 'wp_';
-$my_var = 'foo';
-```
-
-**INCORRECT**
-```php
-define( 'WP_DEBUG', true ); define( 'WP_SCRIPT_DEBUG', true );
-$table_prefix = 'wp_'; $my_var = 'foo';
-```
-
-2. If the third argument in `define()` is used, it _must_ be a boolean.
-
-**CORRECT**
-```php
-define( 'WP_DEBUG', true, false );
-define( 'WP_DEBUG', true, FALSE );
-define( 'foo', true, true );
-define( 'foo', true, TRUE );
-```
-
-**INCORRECT**
-```php
-define( 'WP_DEBUG', true, 0 );
-define( 'WP_DEBUG', true, 'yes' );
-define( 'WP_DEBUG', true, 'this comma, will break everything' );
-```
+1. **Duplicate definitions:** When a config is defined more than once, `get_value()` and `update()` target the last definition, while `remove()` deletes all removable live definitions. Note that for constants, PHP itself uses the first `define()` executed at runtime.
+2. **Variables inside functions:** Variable assignments inside function or closure bodies are ignored so local variables are not treated as configs (including after `global $var;`). `define()` calls inside functions are still matched because PHP constants are global.
+3. **Braceless control structures:** A config that is the body of a braceless control structure (such as `if ( ! defined( 'ABSPATH' ) ) define( 'ABSPATH', ... );`) can be read and updated in place, but `remove()` leaves it untouched so it does not leave a dangling header.
+4. **Supported forms:** Only `define()` calls with a plain single- or double-quoted ASCII word-character name (not `const` declarations, dynamic names, or named arguments) and plain `=` variable assignments at statement boundaries are matched. Definitions inside expressions (such as ternaries, `for` headers, `match` arms, or `define( ... ) or die();`) are ignored.
 
 ## Testing
 
