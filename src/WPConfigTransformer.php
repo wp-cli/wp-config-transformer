@@ -402,7 +402,7 @@ class WPConfigTransformer {
 				continue;
 			}
 
-			$at_statement_start = $statement_start || ( $include_braceless && $after_header );
+			$at_statement_start = $statement_start || ( $include_braceless && ( $after_header || T_DO === $previous ) );
 			$closes_header      = false;
 
 			if ( isset( $group_openers[ $id ] ) ) {
@@ -602,13 +602,13 @@ class WPConfigTransformer {
 			return null;
 		}
 
-		$count         = count( $tokens );
-		$depth         = 1;
-		$value_start   = null;
-		$value_end     = null;
-		$second_comma  = null;
-		$has_third_arg = false;
-		$close         = null;
+		$count        = count( $tokens );
+		$depth        = 1;
+		$value_start  = null;
+		$value_end    = null;
+		$second_comma = null;
+		$third_start  = null;
+		$close        = null;
 		for ( $j = $comma + 1; $j < $count; ++$j ) {
 			$token_id = $tokens[ $j ][0];
 			if ( T_WHITESPACE === $token_id || T_COMMENT === $token_id || T_DOC_COMMENT === $token_id ) {
@@ -637,13 +637,23 @@ class WPConfigTransformer {
 					$value_start = $j;
 				}
 				$value_end = $j;
-			} else {
-				$has_third_arg = true;
+			} elseif ( null === $third_start ) {
+				$third_start = $j;
 			}
 		}
 
 		if ( null === $close || null === $value_start || null === $value_end ) {
 			return null;
+		}
+
+		// Reject PHP 8 named arguments (e.g. `value:` or `case_insensitive:`) so positional slicing cannot misbind them.
+		foreach ( array( $value_start, $third_start ) as $arg_start ) {
+			if ( null !== $arg_start && T_STRING === $tokens[ $arg_start ][0] ) {
+				$after_arg = $this->next_significant_token( $tokens, $arg_start + 1 );
+				if ( null !== $after_arg && ':' === $tokens[ $after_arg ][0] ) {
+					return null;
+				}
+			}
 		}
 
 		$after = $this->next_significant_token( $tokens, $close + 1 );
@@ -668,7 +678,7 @@ class WPConfigTransformer {
 			'value_start' => $value_start,
 			'value_end'   => $value_end,
 			'mid_start'   => $comma,
-			'tail_start'  => ( null !== $second_comma && $has_third_arg ) ? $second_comma : $close,
+			'tail_start'  => ( null !== $second_comma && null !== $third_start ) ? $second_comma : $close,
 		);
 	}
 

@@ -229,6 +229,33 @@ class TokenizerParseUpdateTest extends TestCase {
 				array(),
 				"<?php\nif ( false ) \$other = 'a'; else \$table_prefix = 'alt_';\n",
 			),
+			'braceless do-while variable'                => array(
+				'variable',
+				'table_prefix',
+				"<?php\ndo\n\t\$table_prefix = 'wp_';\nwhile ( false );\n",
+				"'wp_'",
+				'alt_',
+				array(),
+				"<?php\ndo\n\t\$table_prefix = 'alt_';\nwhile ( false );\n",
+			),
+			'braceless do-while constant'                => array(
+				'constant',
+				'WP_DEBUG',
+				"<?php\ndo define( 'WP_DEBUG', false ); while ( false );\n",
+				'false',
+				'true',
+				array( 'raw' => true ),
+				"<?php\ndo define( 'WP_DEBUG', true ); while ( false );\n",
+			),
+			'class constant value (double colon)'        => array(
+				'constant',
+				'FOO',
+				"<?php\ndefine( 'FOO', Foo::BAR );\n",
+				'Foo::BAR',
+				'Foo::BAZ',
+				array( 'raw' => true ),
+				"<?php\ndefine( 'FOO', Foo::BAZ );\n",
+			),
 			'variable skips local in function body'      => array(
 				'variable',
 				'table_prefix',
@@ -419,6 +446,10 @@ class TokenizerParseUpdateTest extends TestCase {
 			'constant with hyphen in name'       => array( 'constant', 'FOO-BAR', "<?php\ndefine( 'FOO-BAR', 1 );\n" ),
 			'constant with empty name'           => array( 'constant', '', "<?php\ndefine( '', 1 );\n" ),
 			'constant with binary-prefix string' => array( 'constant', 'FOO', "<?php\ndefine( b'FOO', 1 );\n" ),
+			'define with named first argument'   => array( 'constant', 'X', "<?php\ndefine( constant_name: 'X', value: 'old' );\n" ),
+			'define with named value argument'   => array( 'constant', 'X', "<?php\ndefine( 'X', value: 'old' );\n" ),
+			'define with reordered named args'   => array( 'constant', 'X', "<?php\nif ( true ) { define( 'X', case_insensitive: false, value: 'old' ); }\n" ),
+			'define with named third argument'   => array( 'constant', 'X', "<?php\ndefine( 'X', 'old', case_insensitive: false );\n" ),
 			'define as label'                    => array( 'constant', 'X', "<?php\ndefine:\n" ),
 			'define with empty value'            => array( 'constant', 'X', "<?php\ndefine( 'X', );\n" ),
 			'unclosed define before close tag'   => array( 'constant', 'X', "<?php\ndefine( 'X', 1 ?>\n" ),
@@ -447,6 +478,16 @@ class TokenizerParseUpdateTest extends TestCase {
 		$config_transformer = new WPConfigTransformer( self::$test_config_path );
 		$this->assertTrue( $config_transformer->exists( 'constant', 'ABSPATH' ) );
 		$this->assertFalse( $config_transformer->remove( 'constant', 'ABSPATH' ) );
+		$this->assertSame( $source, file_get_contents( self::$test_config_path ) );
+	}
+
+	public function testRemoveLeavesLoneBracelessDoUntouched(): void {
+		$source = "<?php\ndo\n\t\$table_prefix = 'wp_';\nwhile ( false );\n";
+		file_put_contents( self::$test_config_path, $source );
+
+		$config_transformer = new WPConfigTransformer( self::$test_config_path );
+		$this->assertTrue( $config_transformer->exists( 'variable', 'table_prefix' ) );
+		$this->assertFalse( $config_transformer->remove( 'variable', 'table_prefix' ) );
 		$this->assertSame( $source, file_get_contents( self::$test_config_path ) );
 	}
 
